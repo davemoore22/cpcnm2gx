@@ -18,9 +18,9 @@
 #if NM2GX_PROFILE
 
 typedef struct {
-	u16 overruns;          /* Updates which reached the next frame boundary. */
-	u16 skipped_frames;    /* Frame starts skipped by the foreground loop. */
-	u8 max_elapsed_frames; /* Largest number of boundaries crossed in an update. */
+	u16 overruns;          /* Updates which reached their next game tick. */
+	u16 skipped_frames;    /* Extra 50 Hz frames beyond the expected cadence. */
+	u8 max_elapsed_frames; /* Largest number of 50 Hz boundaries crossed. */
 } profile_stats_t;
 
 /* Foreground-owned counters, available to the emulator debugger. */

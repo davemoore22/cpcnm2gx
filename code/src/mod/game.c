@@ -18,13 +18,19 @@ void game_start(void) {
 
 	u8 frame = raster_get_frame();
 
+#if NM2GX_UPDATE_DIVISOR == 2
+	/* Align initial cadence even if the first frame has already elapsed. */
+	if (frame & 1u)
+		frame = raster_wait_update(frame);
+#endif
+
 #if NM2GX_PROFILE
 	profile_init(frame);
 #endif
 
 	while (1) {
 
-		frame = raster_wait_frame(frame);
+		frame = raster_wait_update(frame);
 
 #if NM2GX_PROFILE
 		profile_frame_begin(frame);

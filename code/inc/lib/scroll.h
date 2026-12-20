@@ -9,7 +9,7 @@ void scroll_init(void);
  * then publish one movement request. */
 void scroll_poll_input(void);
 
-/* Interrupt context: commit one requested movement and restore SSCR at VSYNC.
+/* Interrupt context: restore SSCR at every VSYNC; commit movement on game tick boundaries.
  * Called only after R9 and the linear HUD timing have been restored.
  */
 void scroll_commit(void);

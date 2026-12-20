@@ -46,9 +46,9 @@ void profile_frame_begin(u8 frame) {
 
 	g_previous_frame = frame;
 
-	if (elapsed > 1u) {
+	if (elapsed > NM2GX_UPDATE_DIVISOR) {
 
-		g_profile_stats.skipped_frames += (u16)(elapsed - 1u);
+		g_profile_stats.skipped_frames += (u16)(elapsed - NM2GX_UPDATE_DIVISOR);
 		profile_warn();
 
 	} else if (g_warning_remaining) {
@@ -70,13 +70,14 @@ void profile_frame_end(u8 frame) {
 	/* Read the ISR-owned counter once, after the foreground work. */
 	u8 elapsed = (u8)(raster_get_frame() - frame);
 
-	if (elapsed) {
+	/* At 25 Hz one crossed refresh is within the update budget.
+	 * Crossing the second means we missed our scheduled commit.
+	 */
+	if (elapsed > g_profile_stats.max_elapsed_frames)
+		g_profile_stats.max_elapsed_frames = elapsed;
 
+	if (elapsed >= NM2GX_UPDATE_DIVISOR) {
 		++g_profile_stats.overruns;
-
-		if (elapsed > g_profile_stats.max_elapsed_frames)
-			g_profile_stats.max_elapsed_frames = elapsed;
-
 		profile_warn();
 	}
 }

@@ -2,6 +2,7 @@
 #include "lib/video.h"
 #include "lib/hardware.h"
 #include "lib/floor.h"
+#include "lib/raster.h"
 
 #if NM2GX_SCROLL_TEST
 
@@ -199,13 +200,27 @@ void scroll_poll_input(void) {
 
 void scroll_commit(void) {
 
-	u8 request = g_scroll_request;
+	u8 request = 0;
 #if !NM2GX_FIXED_TOP
 	u16 old_slot = g_slot;
 #endif
-	g_scroll_request = 0;
 
-	/* One Mode 1 pixel per frame. The ASIC delay moves right, so
+#if NM2GX_UPDATE_DIVISOR == 2
+	/* This is the final raster callback, BEFORE raster.c increments the
+	 * frame counter. Consume requests only when the frame about to be
+	 * published is even. Odd frames retain the pending movement.
+	 */
+	if (raster_get_frame() & 1u)
+#endif
+	{
+		request = g_scroll_request;
+		g_scroll_request = 0;
+	}
+
+	/* Always restore SSCR below, including non-update frames: the HUD
+	 * clears it every refresh. The full raster schedule remains 50 Hz. */
+
+	/* One Mode 1 pixel per game update. The ASIC delay moves right, so
 	 * advancing the camera right requires decreasing the fine delay.
 	 */
 	switch (request & (SCROLL_LEFT | SCROLL_RIGHT)) {
@@ -227,7 +242,7 @@ void scroll_commit(void) {
 		break;
 	}
 
-	/* One scanline per frame. Coarse Y uses the actual playfield R1 pitch. */
+	/* One scanline per game update. Coarse Y uses the actual playfield R1 pitch. */
 	switch (request & (SCROLL_UP | SCROLL_DOWN)) {
 
 	case SCROLL_DOWN:

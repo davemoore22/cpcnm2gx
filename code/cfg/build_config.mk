@@ -124,6 +124,8 @@ include $(CPCT_PATH)/cfg/global_paths.mk
 ##   Flags used to configure the compilation of your code. They are usually 
 ##   fine for most of the projects, but you may change them for special uses.
 #####
+# Gameplay/foreground cadence: 1 = 50 Hz, 2 = 25 Hz (display stays 50 Hz).
+NM2GX_UPDATE_DIVISOR ?= 2
 # Optional foreground frame diagnostics (0 for release builds).
 NM2GX_PROFILE ?= 1
 NM2GX_PROFILE_FORCE_OVERRUN ?= 0
@@ -149,6 +151,7 @@ NM2GX_ISO_FLOOR ?= 0
 NM2GX_ISO_SCROLL_XY ?= 0
 
 Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
+                 -DNM2GX_UPDATE_DIVISOR=$(NM2GX_UPDATE_DIVISOR) \
                  -DNM2GX_PROFILE=$(NM2GX_PROFILE) \
                  -DNM2GX_PROFILE_FORCE_OVERRUN=$(NM2GX_PROFILE_FORCE_OVERRUN) \
                  -DNM2GX_HUD_MODE=$(NM2GX_HUD_MODE) \
