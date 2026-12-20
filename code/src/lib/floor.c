@@ -1,0 +1,72 @@
+#include "lib/floor.h"
+#include "lib/video.h"
+
+#if NM2GX_ISO_FLOOR
+
+/* 32x16 projected diamond lattice: x +/- 2*y = 0 modulo 32.
+ * Prepacked Mode 1 pen 1 mortar on pen 0. No per-pixel maths at runtime.
+ * Pen 3 belongs to the raster frame/HUD and is never used here.
+ */
+static const u8 g_floor_pattern[16][8] = {
+	{0x80u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u},
+	{0x20u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x20u},
+	{0x00u, 0x80u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x80u},
+	{0x00u, 0x20u, 0x00u, 0x00u, 0x00u, 0x00u, 0x20u, 0x00u},
+	{0x00u, 0x00u, 0x80u, 0x00u, 0x00u, 0x00u, 0x80u, 0x00u},
+	{0x00u, 0x00u, 0x20u, 0x00u, 0x00u, 0x20u, 0x00u, 0x00u},
+	{0x00u, 0x00u, 0x00u, 0x80u, 0x00u, 0x80u, 0x00u, 0x00u},
+	{0x00u, 0x00u, 0x00u, 0x20u, 0x20u, 0x00u, 0x00u, 0x00u},
+	{0x00u, 0x00u, 0x00u, 0x00u, 0x80u, 0x00u, 0x00u, 0x00u},
+	{0x00u, 0x00u, 0x00u, 0x20u, 0x20u, 0x00u, 0x00u, 0x00u},
+	{0x00u, 0x00u, 0x00u, 0x80u, 0x00u, 0x80u, 0x00u, 0x00u},
+	{0x00u, 0x00u, 0x20u, 0x00u, 0x00u, 0x20u, 0x00u, 0x00u},
+	{0x00u, 0x00u, 0x80u, 0x00u, 0x00u, 0x00u, 0x80u, 0x00u},
+	{0x00u, 0x20u, 0x00u, 0x00u, 0x00u, 0x00u, 0x20u, 0x00u},
+	{0x00u, 0x80u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x80u},
+	{0x20u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x20u},
+};
+
+/* Absolute world rows make the markers distinctive rather than repeating
+ * exactly at the physical VRAM wrap. Each value is a diamond centre byte.
+ */
+static const u8 g_marker_x[32] = {
+	4, 36, 12, 60, 20, 52, 28, 68,
+	44, 4, 60, 28, 52, 12, 68, 36,
+	20, 44, 12, 52, 4, 68, 36, 60,
+	28, 20, 68, 44, 4, 36, 52, 12
+};
+
+#define FLOOR_SLICE_MASK 0x07FFu
+
+void floor_draw_line(u16 world_y) {
+
+	/* R1=39 words (78 bytes); low 11 bits wrap within each raster plane.
+	 * This is the same pitch as the camera, including its hidden left word.
+	 */
+	u8 *plane = (u8 *)VIDEO_VRAM_BASE + ((world_y & 7u) << 11);
+	u16 offset = ((world_y >> 3) * VIDEO_SCROLL_BYTES) & FLOOR_SLICE_MASK;
+	const u8 *pattern = g_floor_pattern[world_y & 15u];
+	u8 phase = 0;
+
+	for (u8 x = 0; x < VIDEO_SCROLL_BYTES; ++x) {
+		plane[offset] = pattern[phase];
+		phase = (phase + 1u) & 7u;
+		offset = (offset + 1u) & FLOOR_SLICE_MASK;
+	}
+
+	/* A little metal marker in selected slabs, for tracking world motion.
+	 * World height is bounded by the camera; no lookup beyond 32 rows.
+	 */
+	if ((world_y & 15u) < 2u) {
+		offset = ((world_y >> 3) * VIDEO_SCROLL_BYTES) & FLOOR_SLICE_MASK;
+		plane[(offset + g_marker_x[world_y >> 4]) & FLOOR_SLICE_MASK] = 0x0Fu;
+	}
+}
+
+void floor_init(void) {
+
+	for (u16 y = 0; y < VIDEO_PLAYFIELD_HEIGHT; ++y)
+		floor_draw_line(y);
+}
+
+#endif

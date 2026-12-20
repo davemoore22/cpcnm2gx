@@ -2,13 +2,11 @@
 
 #include <cpctelera.h>
 
-/* Temporary hardware scrolling diagnostic.
- * Initialise the whole circular VRAM buffer once, then use no CPU rendering
- * during movement. Only the linear HUD remains stationary in this test.
- */
+/* Initialise the scrolling diagnostic or streamed floor. */
 void scroll_init(void);
 
-/* Foreground: sample cursor keys and joystick, publish one movement request. */
+/* Foreground: sample input, prepare incoming floor line if enabled,
+ * then publish one movement request. */
 void scroll_poll_input(void);
 
 /* Interrupt context: commit one requested movement and restore SSCR at VSYNC.

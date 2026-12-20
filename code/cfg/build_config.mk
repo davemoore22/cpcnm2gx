@@ -143,6 +143,8 @@ NM2GX_STATIONARY_SEPARATOR ?= 0
 NM2GX_SEPARATOR_TRACE ?= 0
 # Fixed 8-line top rail, with the camera address selected by SSA.
 NM2GX_FIXED_TOP ?= 0
+# Isometric floor with streamed vertical edges (requires fixed top + R1=39).
+NM2GX_ISO_FLOOR ?= 0
 
 Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
                  -DNM2GX_PROFILE=$(NM2GX_PROFILE) \
@@ -156,7 +158,8 @@ Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
                  -DNM2GX_SCROLL_SYMMETRIC=$(NM2GX_SCROLL_SYMMETRIC) \
                  -DNM2GX_STATIONARY_SEPARATOR=$(NM2GX_STATIONARY_SEPARATOR) \
                  -DNM2GX_SEPARATOR_TRACE=$(NM2GX_SEPARATOR_TRACE) \
-                 -DNM2GX_FIXED_TOP=$(NM2GX_FIXED_TOP)
+                 -DNM2GX_FIXED_TOP=$(NM2GX_FIXED_TOP) \
+                 -DNM2GX_ISO_FLOOR=$(NM2GX_ISO_FLOOR)
 Z80ASMFLAGS   := -l -o -s
 Z80CCINCLUDE  := -I$(CPCT_SRC) -I$(SRCDIR) -I$(INCDIR)
 Z80CCLINKARGS := -mz80 --no-std-crt0 -Wl-u \

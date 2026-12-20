@@ -1,6 +1,7 @@
 #include "lib/scroll.h"
 #include "lib/video.h"
 #include "lib/hardware.h"
+#include "lib/floor.h"
 
 #if NM2GX_SCROLL_TEST
 
@@ -25,6 +26,11 @@ static u8 g_delay_x;
 static u8 g_fine_y;
 static volatile u8 g_scroll_request;
 
+#if NM2GX_ISO_FLOOR
+/* Foreground-owned Y of the prepared camera. The ISR only consumes the
+ * one-byte request after its new scanline is completely drawn. */
+static u16 g_world_y;
+#else
 /* The pattern is deliberately periodic in physical VRAM, not a world map.
  * Each raster plane has 1024 CRTC words. Sixteen-word pattern repeats
  * exactly across the ring, so any coarse offset has valid video data.
@@ -62,13 +68,20 @@ static void draw_test_ring(void) {
 	}
 }
 
+#endif
+
 void scroll_init(void) {
 
 	g_slot = 0;
 	g_delay_x = 0;
 	g_fine_y = 0;
 	g_scroll_request = 0;
+#if NM2GX_ISO_FLOOR
+	g_world_y = 0;
+	floor_init();
+#else
 	draw_test_ring();
+#endif
 }
 
 void scroll_poll_input(void) {
@@ -86,6 +99,33 @@ void scroll_poll_input(void) {
 	if (cpct_isKeyPressed(Key_CursorDown) || cpct_isKeyPressed(Joy0_Down))
 		request |= SCROLL_DOWN;
 
+#if NM2GX_ISO_FLOOR
+	/* Vertical-only streaming experiment. Never publish movement before
+	 * the incoming line is finished. A missed frame simply holds position.
+	 * The previous request must be consumed before preparing another one.
+	 */
+	if (g_scroll_request)
+		return;
+
+	switch (request & (SCROLL_UP | SCROLL_DOWN)) {
+	case SCROLL_DOWN:
+		if (g_world_y >= FLOOR_WORLD_HEIGHT - VIDEO_PLAYFIELD_HEIGHT)
+			return;
+		floor_draw_line(g_world_y + VIDEO_PLAYFIELD_HEIGHT);
+		++g_world_y;
+		request = SCROLL_DOWN;
+		break;
+	case SCROLL_UP:
+		if (!g_world_y)
+			return;
+		--g_world_y;
+		floor_draw_line(g_world_y);
+		request = SCROLL_UP;
+		break;
+	default:
+		return;
+	}
+#endif
 	g_scroll_request = request;
 }
 

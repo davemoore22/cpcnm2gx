@@ -160,6 +160,14 @@
 #error Fixed top requires the stationary separator experiment.
 #endif
 
+#ifndef NM2GX_ISO_FLOOR
+#define NM2GX_ISO_FLOOR 0
+#endif
+
+#if NM2GX_ISO_FLOOR && (!NM2GX_FIXED_TOP || !NM2GX_SCROLL_SYMMETRIC)
+#error Isometric floor requires fixed top and symmetric scrolling.
+#endif
+
 /* Initialise the display and its raster schedule after hardware_init().
  * Returns 0 if the raster schedule is invalid (red border). */
 u8 video_init(void);
