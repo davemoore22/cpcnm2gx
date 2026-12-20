@@ -160,6 +160,17 @@
 #error Fixed top requires the stationary separator experiment.
 #endif
 
+/* First separator scanlines form a rail; the HUD transition remains
+ * black once the existing PRI at 168 is serviced.
+ */
+#ifndef NM2GX_BOTTOM_RAIL
+#define NM2GX_BOTTOM_RAIL 0
+#endif
+
+#if NM2GX_BOTTOM_RAIL && (!NM2GX_FIXED_TOP || !NM2GX_SCROLL_SYMMETRIC)
+#error Bottom rail requires the fixed top and symmetric scrolling.
+#endif
+
 #ifndef NM2GX_ISO_FLOOR
 #define NM2GX_ISO_FLOOR 0
 #endif

@@ -98,9 +98,13 @@ static void raster_playfield(void) {
 #if NM2GX_STATIONARY_SEPARATOR
 #if NM2GX_FIXED_TOP
 	/* Playfield uses pens 0-2: changing pen 3 here cannot affect it.
-	 * The same padded bitmap is metal at the top, black at the bottom.
+	 * The shared padded bitmap can form both rails.
 	 */
+#if NM2GX_BOTTOM_RAIL
+	ASIC_PEN3 = COLOUR_METAL;
+#else
 	ASIC_PEN3 = COLOUR_SEPARATOR;
+#endif
 #endif
 	arm_separator_split();
 
@@ -117,6 +121,15 @@ static void raster_playfield(void) {
 }
 
 static void raster_hud(void) {
+
+#if NM2GX_BOTTOM_RAIL
+	/* SPLT already selected the uniform rail at the end of line 167.
+	 * Its first few scanlines are metal with the old fine scroll and
+	 * width unchanged. Black out pen 3 BEFORE changing either register.
+	 * The existing PRI latency determines the visible rail thickness.
+	 */
+	ASIC_PEN3 = COLOUR_SEPARATOR;
+#endif
 
 #if NM2GX_SCROLL_TEST
 	/* Lines 168-175 are a transition strip in this diagnostic.
