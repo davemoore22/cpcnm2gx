@@ -145,6 +145,8 @@ NM2GX_SEPARATOR_TRACE ?= 0
 NM2GX_FIXED_TOP ?= 0
 # Isometric floor with streamed vertical edges (requires fixed top + R1=39).
 NM2GX_ISO_FLOOR ?= 0
+# Stream both horizontal and vertical edges of the projected floor.
+NM2GX_ISO_SCROLL_XY ?= 0
 
 Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
                  -DNM2GX_PROFILE=$(NM2GX_PROFILE) \
@@ -159,7 +161,8 @@ Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
                  -DNM2GX_STATIONARY_SEPARATOR=$(NM2GX_STATIONARY_SEPARATOR) \
                  -DNM2GX_SEPARATOR_TRACE=$(NM2GX_SEPARATOR_TRACE) \
                  -DNM2GX_FIXED_TOP=$(NM2GX_FIXED_TOP) \
-                 -DNM2GX_ISO_FLOOR=$(NM2GX_ISO_FLOOR)
+                 -DNM2GX_ISO_FLOOR=$(NM2GX_ISO_FLOOR) \
+                 -DNM2GX_ISO_SCROLL_XY=$(NM2GX_ISO_SCROLL_XY)
 Z80ASMFLAGS   := -l -o -s
 Z80CCINCLUDE  := -I$(CPCT_SRC) -I$(SRCDIR) -I$(INCDIR)
 Z80CCLINKARGS := -mz80 --no-std-crt0 -Wl-u \

@@ -38,17 +38,20 @@ static const u8 g_marker_x[32] = {
 
 #define FLOOR_SLICE_MASK 0x07FFu
 
-void floor_draw_line(u16 world_y) {
+void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 
 	/* R1=39 words (78 bytes); low 11 bits wrap within each raster plane.
 	 * This is the same pitch as the camera, including its hidden left word.
 	 */
 	u8 *plane = (u8 *)VIDEO_VRAM_BASE + ((world_y & 7u) << 11);
-	u16 offset = ((world_y >> 3) * VIDEO_SCROLL_BYTES) & FLOOR_SLICE_MASK;
+	u8 byte_x = world_word << 1;
+	u16 start = ((world_y >> 3) * VIDEO_SCROLL_BYTES + byte_x) & FLOOR_SLICE_MASK;
+	u8 first = skip_first ? 2u : 0u;
+	u16 offset = (start + first) & FLOOR_SLICE_MASK;
 	const u8 *pattern = g_floor_pattern[world_y & 15u];
-	u8 phase = 0;
+	u8 phase = (byte_x + first) & 7u;
 
-	for (u8 x = 0; x < VIDEO_SCROLL_BYTES; ++x) {
+	for (u8 x = first; x < VIDEO_SCROLL_BYTES; ++x) {
 		plane[offset] = pattern[phase];
 		phase = (phase + 1u) & 7u;
 		offset = (offset + 1u) & FLOOR_SLICE_MASK;
@@ -58,10 +61,57 @@ void floor_draw_line(u16 world_y) {
 	 * World height is bounded by the camera; no lookup beyond 32 rows.
 	 */
 	if ((world_y & 15u) < 2u) {
-		offset = ((world_y >> 3) * VIDEO_SCROLL_BYTES) & FLOOR_SLICE_MASK;
-		plane[(offset + g_marker_x[world_y >> 4]) & FLOOR_SLICE_MASK] = 0x0Fu;
+		u8 marker = g_marker_x[world_y >> 4];
+		if (marker >= byte_x + first && marker < byte_x + VIDEO_SCROLL_BYTES)
+			plane[(start + marker - byte_x) & FLOOR_SLICE_MASK] = 0x0Fu;
+#if NM2GX_ISO_SCROLL_XY
+		/* A second set of markers farther into the wider floor. */
+		marker += 48u;
+		if (marker >= byte_x + first && marker < byte_x + VIDEO_SCROLL_BYTES)
+			plane[(start + marker - byte_x) & FLOOR_SLICE_MASK] = 0x0Fu;
+#endif
 	}
 }
+
+void floor_draw_line(u16 world_y) {
+
+	floor_draw_span(world_y, 0, 0);
+}
+
+#if NM2GX_ISO_SCROLL_XY
+void floor_draw_column(u16 world_y, u8 world_word) {
+
+	u8 byte_x = world_word << 1;
+	u8 phase = byte_x & 7u;
+
+	/* Work one raster plane at a time, 20 words per plane. The only
+	 * VRAM address arithmetic in the inner loop is the 78-byte row stride.
+	 */
+	for (u8 r = 0; r < 8u; ++r) {
+		u16 y = world_y + r;
+		u8 *plane = (u8 *)VIDEO_VRAM_BASE + ((y & 7u) << 11);
+		u16 offset = ((y >> 3) * VIDEO_SCROLL_BYTES + byte_x) & FLOOR_SLICE_MASK;
+
+		for (u8 row = 0; row < VIDEO_PLAYFIELD_HEIGHT / 8u; ++row) {
+			const u8 *pattern = g_floor_pattern[y & 15u];
+			u8 b0 = pattern[phase];
+
+			/* Marker positions are even byte indices, so b1 needs no test. */
+			if ((y & 15u) < 2u) {
+				u8 marker = g_marker_x[y >> 4];
+				if (byte_x == marker || byte_x == marker + 48u)
+					b0 = 0x0Fu;
+			}
+
+			/* Offset is always even: the second byte cannot cross the plane. */
+			plane[offset] = b0;
+			plane[offset + 1u] = pattern[phase + 1u];
+			offset = (offset + VIDEO_SCROLL_BYTES) & FLOOR_SLICE_MASK;
+			y += 8u;
+		}
+	}
+}
+#endif
 
 void floor_init(void) {
 

@@ -168,6 +168,14 @@
 #error Isometric floor requires fixed top and symmetric scrolling.
 #endif
 
+#ifndef NM2GX_ISO_SCROLL_XY
+#define NM2GX_ISO_SCROLL_XY 0
+#endif
+
+#if NM2GX_ISO_SCROLL_XY && !NM2GX_ISO_FLOOR
+#error XY streaming requires the isometric floor experiment.
+#endif
+
 /* Initialise the display and its raster schedule after hardware_init().
  * Returns 0 if the raster schedule is invalid (red border). */
 u8 video_init(void);

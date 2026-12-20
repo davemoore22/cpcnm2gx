@@ -27,9 +27,12 @@ static u8 g_fine_y;
 static volatile u8 g_scroll_request;
 
 #if NM2GX_ISO_FLOOR
-/* Foreground-owned Y of the prepared camera. The ISR only consumes the
- * one-byte request after its new scanline is completely drawn. */
+/* Foreground-owned coordinates of the prepared camera. The ISR only
+ * consumes the one-byte request after all incoming edges are drawn. */
 static u16 g_world_y;
+#if NM2GX_ISO_SCROLL_XY
+static u16 g_world_x;
+#endif
 #else
 /* The pattern is deliberately periodic in physical VRAM, not a world map.
  * Each raster plane has 1024 CRTC words. Sixteen-word pattern repeats
@@ -78,6 +81,9 @@ void scroll_init(void) {
 	g_scroll_request = 0;
 #if NM2GX_ISO_FLOOR
 	g_world_y = 0;
+#if NM2GX_ISO_SCROLL_XY
+	g_world_x = 0;
+#endif
 	floor_init();
 #else
 	draw_test_ring();
@@ -99,7 +105,69 @@ void scroll_poll_input(void) {
 	if (cpct_isKeyPressed(Key_CursorDown) || cpct_isKeyPressed(Joy0_Down))
 		request |= SCROLL_DOWN;
 
-#if NM2GX_ISO_FLOOR
+#if NM2GX_ISO_SCROLL_XY
+	/* At fine delay zero the first CRTC word of every row is invisible.
+	 * Right: recycle the next row's hidden word as our new right edge.
+	 * Left: regenerate our own hidden word before it becomes visible.
+	 * Neither operation changes pixels displayed by the current camera.
+	 */
+	if (g_scroll_request)
+		return;
+
+	u16 next_x = g_world_x;
+	u16 next_y = g_world_y;
+	u8 movement = 0;
+
+	switch (request & (SCROLL_LEFT | SCROLL_RIGHT)) {
+	case SCROLL_RIGHT:
+		if (g_world_x < FLOOR_WORLD_WIDTH - VIDEO_SCROLL_BYTES * 4u) {
+			if (!(g_world_x & 7u))
+				floor_draw_column(g_world_y,
+					(u8)(g_world_x >> 3) + VIDEO_SCROLL_CRTC_CHARS);
+			++next_x;
+			movement |= SCROLL_RIGHT;
+		}
+		break;
+	case SCROLL_LEFT:
+		if (g_world_x) {
+			if (!(g_world_x & 7u))
+				floor_draw_column(g_world_y, (u8)(g_world_x >> 3));
+			--next_x;
+			movement |= SCROLL_LEFT;
+		}
+		break;
+	}
+
+	/* Coarse X is rounded UP because SSCR delays pixels to the right.
+	 * A new vertical line uses the proposed X, after the column update.
+	 * When aligned, omit the hidden first word: on a diagonal left/down
+	 * coarse step it aliases the previous viewport's last word.
+	 */
+	u8 next_word = (u8)((next_x + 7u) >> 3);
+	u8 skip_first = !(next_x & 7u);
+
+	switch (request & (SCROLL_UP | SCROLL_DOWN)) {
+	case SCROLL_DOWN:
+		if (g_world_y < FLOOR_WORLD_HEIGHT - VIDEO_PLAYFIELD_HEIGHT) {
+			floor_draw_span(g_world_y + VIDEO_PLAYFIELD_HEIGHT,
+					next_word, skip_first);
+			++next_y;
+			movement |= SCROLL_DOWN;
+		}
+		break;
+	case SCROLL_UP:
+		if (g_world_y) {
+			--next_y;
+			floor_draw_span(next_y, next_word, skip_first);
+			movement |= SCROLL_UP;
+		}
+		break;
+	}
+
+	g_world_x = next_x;
+	g_world_y = next_y;
+	request = movement;
+#elif NM2GX_ISO_FLOOR
 	/* Vertical-only streaming experiment. Never publish movement before
 	 * the incoming line is finished. A missed frame simply holds position.
 	 * The previous request must be consumed before preparing another one.
