@@ -79,35 +79,58 @@ void floor_draw_line(u16 world_y) {
 }
 
 #if NM2GX_ISO_SCROLL_XY
+#define FLOOR_WORD_MASK (FLOOR_SLICE_MASK >> 1)
+
+/* On Z80 u16 stores put the low byte at the lower address. All column
+ * addresses are even and the two-byte stores fit in one raster plane.
+ */
+static u16 floor_pattern_word(const u8 *pattern, u8 phase) {
+
+	return (u16)pattern[phase] | ((u16)pattern[phase + 1u] << 8);
+}
+
 void floor_draw_column(u16 world_y, u8 world_word) {
 
 	u8 byte_x = world_word << 1;
 	u8 phase = byte_x & 7u;
 
-	/* Work one raster plane at a time, 20 words per plane. The only
-	 * VRAM address arithmetic in the inner loop is the 78-byte row stride.
+	/* For one raster plane, the floor pattern repeats every two CRTC
+	 * rows. Precompute both words once, then write ten pairs. No pattern
+	 * lookup, y update, or marker test in the hot loop.
 	 */
 	for (u8 r = 0; r < 8u; ++r) {
 		u16 y = world_y + r;
-		u8 *plane = (u8 *)VIDEO_VRAM_BASE + ((y & 7u) << 11);
-		u16 offset = ((y >> 3) * VIDEO_SCROLL_BYTES + byte_x) & FLOOR_SLICE_MASK;
+		u16 *plane = (u16 *)((u8 *)VIDEO_VRAM_BASE + ((y & 7u) << 11));
+		u16 offset = ((y >> 3) * VIDEO_SCROLL_CRTC_CHARS + world_word) & FLOOR_WORD_MASK;
+		u8 pattern_y = y & 15u;
+		u16 a = floor_pattern_word(g_floor_pattern[pattern_y], phase);
+		u16 b = floor_pattern_word(g_floor_pattern[pattern_y ^ 8u], phase);
 
-		for (u8 row = 0; row < VIDEO_PLAYFIELD_HEIGHT / 8u; ++row) {
-			const u8 *pattern = g_floor_pattern[y & 15u];
-			u8 b0 = pattern[phase];
+		for (u8 pair = 0; pair < VIDEO_PLAYFIELD_HEIGHT / 16u; ++pair) {
+			plane[offset] = a;
+			offset = (offset + VIDEO_SCROLL_CRTC_CHARS) & FLOOR_WORD_MASK;
+			plane[offset] = b;
+			offset = (offset + VIDEO_SCROLL_CRTC_CHARS) & FLOOR_WORD_MASK;
+		}
+	}
 
-			/* Marker positions are even byte indices, so b1 needs no test. */
-			if ((y & 15u) < 2u) {
-				u8 marker = g_marker_x[y >> 4];
-				if (byte_x == marker || byte_x == marker + 48u)
-					b0 = 0x0Fu;
-			}
+	/* Sparse overlay: only scan the 10 or 11 slab bands that intersect
+	 * the viewport. Markers appear on raster 0/1 and at an even byte X.
+	 * The first/last slab can be partially visible, so clip both lines.
+	 */
+	u16 end_y = world_y + VIDEO_PLAYFIELD_HEIGHT;
+	for (u8 slab = (u8)(world_y >> 4); slab <= (u8)((end_y - 1u) >> 4); ++slab) {
+		u8 marker = g_marker_x[slab];
 
-			/* Offset is always even: the second byte cannot cross the plane. */
-			plane[offset] = b0;
-			plane[offset + 1u] = pattern[phase + 1u];
-			offset = (offset + VIDEO_SCROLL_BYTES) & FLOOR_SLICE_MASK;
-			y += 8u;
+		if (byte_x == marker || byte_x == marker + 48u) {
+			u16 y = (u16)slab << 4;
+			u16 offset = ((y >> 3) * VIDEO_SCROLL_BYTES + byte_x) & FLOOR_SLICE_MASK;
+			u8 *dst = (u8 *)VIDEO_VRAM_BASE + offset;
+
+			if (y >= world_y && y < end_y)
+				*dst = 0x0Fu;
+			if (y + 1u >= world_y && y + 1u < end_y)
+				dst[0x800u] = 0x0Fu;
 		}
 	}
 }
