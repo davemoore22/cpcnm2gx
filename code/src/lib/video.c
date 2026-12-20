@@ -40,13 +40,57 @@ static void arm_hud_split(void) {
 }
 #endif
 
+#if NM2GX_STATIONARY_SEPARATOR
+
+#if NM2GX_SEPARATOR_TRACE
+#define COLOUR_SEPARATOR cpctm_asicColor(15, 0, 15)
+#else
+#define COLOUR_SEPARATOR cpctm_asicColor(0, 0, 0)
+#endif
+
+static void separator_init(void) {
+
+	/* Called before hardware_asic_init(), when the CPU can see physical
+	 * RAM at 4000h. Fill three rows in every raster plane with pen 3.
+	 * The scrolling diagnostic uses only pens 0-2.
+	 *
+	 * Explicitly test whether the CRTC can fetch this RAM after the
+	 * ASIC register page has been connected.
+	 */
+	for (u8 raster = 0; raster < 8u; ++raster) {
+
+		u8 *dst = (u8 *)VIDEO_SEPARATOR_RAM + ((u16)raster << 11);
+		cpct_memset(dst, 0xFFu, VIDEO_SEPARATOR_PLANE_BYTES);
+	}
+}
+
+static void arm_separator_split(void) {
+
+	ASIC_SSA_HI = (u8)(VIDEO_SEPARATOR_SSA >> 8);
+	ASIC_SSA_LO = (u8)VIDEO_SEPARATOR_SSA;
+	/* Select the fixed strip before the transition IRQ runs. */
+	ASIC_SPLT = VIDEO_FRAME_BOTTOM_Y - 1u;
+}
+#endif
+
 /* Display-specific raster actions. */
 static void raster_playfield(void) {
 
 	ASIC_PEN0 = COLOUR_PLAYFIELD;
 #if NM2GX_HUD_MODE == 2
 	/* The previous frame disabled SPLT before leaving its linear section. */
+#if NM2GX_STATIONARY_SEPARATOR
+	arm_separator_split();
+
+	/* These limits are safe to set well before the HUD. Doing so here
+	 * leaves the short 168-173 PRI interval clear for split/SSCR/R1.
+	 */
+	cpct_setCRTCReg(4, LINEAR_R4);
+	cpct_setCRTCReg(6, LINEAR_R6);
+	cpct_setCRTCReg(7, LINEAR_R7);
+#else
 	arm_hud_split();
+#endif
 #endif
 }
 
@@ -58,6 +102,12 @@ static void raster_hud(void) {
 	 * Do not change the proven R9 switch in the next callback.
 	 */
 	ASIC_SSCR = 0;
+#if NM2GX_STATIONARY_SEPARATOR
+	/* The first split has already selected a solid, padded strip.
+	 * Arm the second split now, while there is still time before 175.
+	 */
+	arm_hud_split();
+#endif
 #if NM2GX_SCROLL_SYMMETRIC
 	/* Widen the display before the fixed HUD split and R9=0.
 	 * The 8-line transition strip absorbs this width change.
@@ -66,7 +116,7 @@ static void raster_hud(void) {
 #endif
 #endif
 	ASIC_PEN0 = COLOUR_HUD;
-#if NM2GX_HUD_MODE == 2
+#if NM2GX_HUD_MODE == 2 && !NM2GX_STATIONARY_SEPARATOR
 	/* Change vertical row limits before R9, while C4 is still 21. */
 	cpct_setCRTCReg(4, LINEAR_R4);
 	cpct_setCRTCReg(6, LINEAR_R6);
@@ -130,6 +180,10 @@ static void raster_linear_finish(void) {
 	ASIC_SPLT = 0;
 	ASIC_PEN0 = COLOUR_FRAME;
 	ASIC_PRI = RASTER_TOP_END;
+#if NM2GX_STATIONARY_SEPARATOR
+	/* After the HUD, reserve pen 3 for the next frame's separator. */
+	ASIC_PEN3 = COLOUR_SEPARATOR;
+#endif
 #if NM2GX_SCROLL_TEST
 	/* The critical VSYNC/R9 restoration has already happened. */
 #if NM2GX_SCROLL_SYMMETRIC
@@ -149,6 +203,12 @@ static void raster_linear_hud(void) {
 	 */
 	cpct_setCRTCReg(9, 0);
 	ASIC_PRI = 0xFFu;
+#if NM2GX_STATIONARY_SEPARATOR
+	/* Do this AFTER the timing-critical R9 write. The first text row
+	 * starts two scanlines into the linear HUD.
+	 */
+	ASIC_PEN3 = COLOUR_HIGHLIGHT;
+#endif
 
 #if NM2GX_HUD_DMA_TIMER
 	/* Return immediately. DMA2 supplies the scheduler's final IRQ. */
@@ -203,6 +263,11 @@ u8 video_init(void) {
 
 	cpct_memset((void *)VIDEO_VRAM_BASE, 0, VIDEO_VRAM_SIZE);
 
+#if NM2GX_STATIONARY_SEPARATOR
+	/* Start from a freshly reset machine: ASIC page is not yet mapped. */
+	separator_init();
+#endif
+
 	/* Keep the original startup order: page in the ASIC after VRAM clear.
 	 */
 	hardware_asic_init();
@@ -225,14 +290,20 @@ u8 video_init(void) {
 	hud_dma_init();
 #endif
 
-#if NM2GX_HUD_MODE != 0
+#if NM2GX_STATIONARY_SEPARATOR
+	arm_separator_split();
+#elif NM2GX_HUD_MODE != 0
 	arm_hud_split();
 #endif
 
-	/* Pens 1-3 remain fixed; the existing PRIs change only pen 0. */
+	/* Pens 1 and 2 remain fixed; separator mode also switches pen 3. */
 	cpct_asicSetPalColour(1, COLOUR_SHADOW);
 	cpct_asicSetPalColour(2, COLOUR_METAL);
+#if NM2GX_STATIONARY_SEPARATOR
+	cpct_asicSetPalColour(3, COLOUR_SEPARATOR);
+#else
 	cpct_asicSetPalColour(3, COLOUR_HIGHLIGHT);
+#endif
 	ASIC_PEN0 = COLOUR_FRAME;
 
 	if (!raster_init(

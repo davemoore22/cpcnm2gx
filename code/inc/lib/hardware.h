@@ -22,6 +22,7 @@
 #define ASIC_DMA_OTHER_ENABLES 0x03u
 
 #define ASIC_PEN0 (*(volatile u16 *)0x6400u)
+#define ASIC_PEN3 (*(volatile u16 *)0x6406u)
 
 /* Public Functions */
 void hardware_init(void);

@@ -124,6 +124,31 @@
 
 #define VIDEO_SCROLL_BYTES (VIDEO_SCROLL_CRTC_CHARS * 2u)
 
+/* Fixed separator experiment. Initialise physical RAM before paging in
+ * the ASIC. One 80-byte character row is selected, with a padded row
+ * on each side to tolerate the old fine scroll and width at the split.
+ */
+#ifndef NM2GX_STATIONARY_SEPARATOR
+#define NM2GX_STATIONARY_SEPARATOR 0
+#endif
+
+#ifndef NM2GX_SEPARATOR_TRACE
+#define NM2GX_SEPARATOR_TRACE 0
+#endif
+
+#if NM2GX_STATIONARY_SEPARATOR && !NM2GX_SCROLL_TEST
+#error Fixed separator experiment requires the scrolling test.
+#endif
+
+#define VIDEO_SEPARATOR_RAM 0x4000u
+#define VIDEO_SEPARATOR_ROW_BYTES VIDEO_SCREEN_BYTES
+#define VIDEO_SEPARATOR_PLANE_BYTES (3u * VIDEO_SEPARATOR_ROW_BYTES)
+#define VIDEO_SEPARATOR_SSA (0x1000u + VIDEO_SEPARATOR_ROW_BYTES / 2u)
+
+#if VIDEO_SEPARATOR_PLANE_BYTES > 0x800u
+#error Separator padding exceeds one raster slice.
+#endif
+
 /* Initialise the display and its raster schedule after hardware_init().
  * Returns 0 if the raster schedule is invalid (red border). */
 u8 video_init(void);
