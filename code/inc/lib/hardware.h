@@ -12,3 +12,7 @@
 
 /* Public Functions */
 void hardware_init(void);
+
+/* Unlock, map and reset the ASIC after initial screen setup.
+ * The ASIC remains mapped (0x4000-0x7FFF). */
+void hardware_asic_init(void);
