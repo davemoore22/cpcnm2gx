@@ -8,6 +8,17 @@
 #define SCROLL_ROW_WORDS VIDEO_SCROLL_CRTC_CHARS
 #define SCROLL_WORD_PIXELS 8u
 #define SCROLL_HIDE_LEFT 0x80u
+#define SCROLL_STEP 2u
+
+/* Edge recycling relies on a step that divides a CRTC word and raster
+ * group. World travel must also be aligned so a boundary never forces a
+ * partial step (which could expose a word before it has been prepared).
+ */
+#if SCROLL_WORD_PIXELS % SCROLL_STEP || VIDEO_CHAR_HEIGHT % SCROLL_STEP || \
+    (FLOOR_WORLD_WIDTH - VIDEO_SCROLL_BYTES * 4u) % SCROLL_STEP || \
+    (FLOOR_WORLD_HEIGHT - VIDEO_PLAYFIELD_HEIGHT) % SCROLL_STEP
+#error Camera step must divide the hardware units and world travel.
+#endif
 
 #define SCROLL_LEFT  0x01u
 #define SCROLL_RIGHT 0x02u
@@ -59,7 +70,9 @@ void scroll_poll_input(void) {
 	/* At fine delay zero the first CRTC word of every row is invisible.
 	 * Right: recycle the next row's hidden word as our new right edge.
 	 * Left: regenerate our own hidden word before it becomes visible.
-	 * Neither operation changes pixels displayed by the current camera.
+	 * The two-pixel step divides a word, so an update never crosses an
+	 * aligned X position halfway through its movement. The incoming
+	 * word is always invisible to the old camera when written.
 	 */
 	if (g_scroll_request)
 		return;
@@ -74,7 +87,7 @@ void scroll_poll_input(void) {
 			if (!(g_world_x & 7u))
 				floor_draw_column(g_world_y,
 					(u8)(g_world_x >> 3) + VIDEO_SCROLL_CRTC_CHARS);
-			++next_x;
+			next_x += SCROLL_STEP;
 			movement |= SCROLL_RIGHT;
 		}
 		break;
@@ -82,14 +95,14 @@ void scroll_poll_input(void) {
 		if (g_world_x) {
 			if (!(g_world_x & 7u))
 				floor_draw_column(g_world_y, (u8)(g_world_x >> 3));
-			--next_x;
+			next_x -= SCROLL_STEP;
 			movement |= SCROLL_LEFT;
 		}
 		break;
 	}
 
 	/* Coarse X is rounded UP because SSCR delays pixels to the right.
-	 * A new vertical line uses the proposed X, after the column update.
+	 * Both new vertical lines use the proposed X after the column update.
 	 * When aligned, omit the hidden first word: on a diagonal left/down
 	 * coarse step it aliases the previous viewport's last word.
 	 */
@@ -99,16 +112,18 @@ void scroll_poll_input(void) {
 	switch (request & (SCROLL_UP | SCROLL_DOWN)) {
 	case SCROLL_DOWN:
 		if (g_world_y < FLOOR_WORLD_HEIGHT - VIDEO_PLAYFIELD_HEIGHT) {
-			floor_draw_span(g_world_y + VIDEO_PLAYFIELD_HEIGHT,
-					next_word, skip_first);
-			++next_y;
+			for (u8 line = 0; line < SCROLL_STEP; ++line)
+				floor_draw_span(g_world_y + VIDEO_PLAYFIELD_HEIGHT + line,
+						next_word, skip_first);
+			next_y += SCROLL_STEP;
 			movement |= SCROLL_DOWN;
 		}
 		break;
 	case SCROLL_UP:
 		if (g_world_y) {
-			--next_y;
-			floor_draw_span(next_y, next_word, skip_first);
+			next_y -= SCROLL_STEP;
+			for (u8 line = 0; line < SCROLL_STEP; ++line)
+				floor_draw_span(next_y + line, next_word, skip_first);
 			movement |= SCROLL_UP;
 		}
 		break;
@@ -137,7 +152,7 @@ void scroll_commit(void) {
 	/* Always restore SSCR below, including non-update frames: the HUD
 	 * clears it every refresh. The full raster schedule remains 50 Hz. */
 
-	/* One Mode 1 pixel per game update. The ASIC delay moves right, so
+	/* Two Mode 1 pixels per game update. The ASIC delay moves right, so
 	 * advancing the camera right requires decreasing the fine delay.
 	 */
 	switch (request & (SCROLL_LEFT | SCROLL_RIGHT)) {
@@ -145,37 +160,37 @@ void scroll_commit(void) {
 	case SCROLL_RIGHT:
 		if (!g_delay_x) {
 			++g_slot;
-			g_delay_x = SCROLL_WORD_PIXELS - 1u;
+			g_delay_x = SCROLL_WORD_PIXELS - SCROLL_STEP;
 		} else
-			--g_delay_x;
+			g_delay_x -= SCROLL_STEP;
 		break;
 
 	case SCROLL_LEFT:
-		if (g_delay_x == SCROLL_WORD_PIXELS - 1u) {
+		if (g_delay_x == SCROLL_WORD_PIXELS - SCROLL_STEP) {
 			--g_slot;
 			g_delay_x = 0;
 		} else
-			++g_delay_x;
+			g_delay_x += SCROLL_STEP;
 		break;
 	}
 
-	/* One scanline per game update. Coarse Y uses the actual playfield R1 pitch. */
+	/* Two scanlines per game update. Coarse Y uses the actual playfield R1 pitch. */
 	switch (request & (SCROLL_UP | SCROLL_DOWN)) {
 
 	case SCROLL_DOWN:
-		if (g_fine_y == 7u) {
+		if (g_fine_y == VIDEO_CHAR_HEIGHT - SCROLL_STEP) {
 			g_slot += SCROLL_ROW_WORDS;
 			g_fine_y = 0;
 		} else
-			++g_fine_y;
+			g_fine_y += SCROLL_STEP;
 		break;
 
 	case SCROLL_UP:
 		if (!g_fine_y) {
 			g_slot -= SCROLL_ROW_WORDS;
-			g_fine_y = 7u;
+			g_fine_y = VIDEO_CHAR_HEIGHT - SCROLL_STEP;
 		} else
-			--g_fine_y;
+			g_fine_y -= SCROLL_STEP;
 		break;
 	}
 
