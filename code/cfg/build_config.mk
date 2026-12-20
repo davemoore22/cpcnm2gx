@@ -124,7 +124,13 @@ include $(CPCT_PATH)/cfg/global_paths.mk
 ##   Flags used to configure the compilation of your code. They are usually 
 ##   fine for most of the projects, but you may change them for special uses.
 #####
-Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR)
+# Optional foreground frame diagnostics (0 for release builds).
+NM2GX_PROFILE ?= 1
+NM2GX_PROFILE_FORCE_OVERRUN ?= 0
+
+Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
+                 -DNM2GX_PROFILE=$(NM2GX_PROFILE) \
+                 -DNM2GX_PROFILE_FORCE_OVERRUN=$(NM2GX_PROFILE_FORCE_OVERRUN)
 Z80ASMFLAGS   := -l -o -s
 Z80CCINCLUDE  := -I$(CPCT_SRC) -I$(SRCDIR) -I$(INCDIR)
 Z80CCLINKARGS := -mz80 --no-std-crt0 -Wl-u \

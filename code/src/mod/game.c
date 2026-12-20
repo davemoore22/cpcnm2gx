@@ -2,6 +2,7 @@
 
 #include "lib/hardware.h"
 #include "lib/raster.h"
+#include "lib/profile.h"
 
 /* Initial Display Geometry */
 #define RASTER_TOP_END 8u
@@ -53,12 +54,34 @@ void game_start(void) {
 
 	u8 frame = raster_get_frame();
 
+#if NM2GX_PROFILE
+	profile_init(frame);
+#endif
+
 	while (1) {
 
 		frame = raster_wait_frame(frame);
 
+#if NM2GX_PROFILE
+		profile_frame_begin(frame);
+#endif
+
 		/* Future game update */
 
 		/* Future display update */
+
+#if NM2GX_PROFILE_FORCE_OVERRUN
+		/* Deliberately cross two frame boundaries once every 64 frames.
+		 * Keep the original frame value so diagnostics see the delay. */
+		if (!(frame & 63u)) {
+
+			u8 delayed = raster_wait_frame(frame);
+			(void)raster_wait_frame(delayed);
+		}
+#endif
+
+#if NM2GX_PROFILE
+		profile_frame_end(frame);
+#endif
 	}
 }
