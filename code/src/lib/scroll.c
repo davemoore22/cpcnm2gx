@@ -92,7 +92,9 @@ void scroll_poll_input(void) {
 void scroll_commit(void) {
 
 	u8 request = g_scroll_request;
+#if !NM2GX_FIXED_TOP
 	u16 old_slot = g_slot;
+#endif
 	g_scroll_request = 0;
 
 	/* One Mode 1 pixel per frame. The ASIC delay moves right, so
@@ -139,17 +141,24 @@ void scroll_commit(void) {
 
 	g_slot &= SCROLL_RING_MASK;
 
+#if !NM2GX_FIXED_TOP
 	if (g_slot != old_slot) {
 
 		u16 start = VIDEO_CRTC_START | g_slot;
 		cpct_setCRTCReg(12, (u8)(start >> 8));
 		cpct_setCRTCReg(13, (u8)start);
 	}
+#endif
 
 	/* SSCR is cleared before the HUD in every frame, so restore even
 	 * when the camera is stationary. Fine X is in Mode 2 pixels.
 	 */
 	ASIC_SSCR = SCROLL_HIDE_LEFT | (g_fine_y << 4) | (g_delay_x << 1);
+}
+
+u16 scroll_get_crtc_start(void) {
+
+	return VIDEO_CRTC_START | g_slot;
 }
 
 #endif

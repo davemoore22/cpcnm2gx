@@ -149,6 +149,17 @@
 #error Separator padding exceeds one raster slice.
 #endif
 
+/* Begin the frame from the existing padded separator RAM, then split
+ * to the camera's circular VRAM address at the end of scanline 7.
+ */
+#ifndef NM2GX_FIXED_TOP
+#define NM2GX_FIXED_TOP 0
+#endif
+
+#if NM2GX_FIXED_TOP && !NM2GX_STATIONARY_SEPARATOR
+#error Fixed top requires the stationary separator experiment.
+#endif
+
 /* Initialise the display and its raster schedule after hardware_init().
  * Returns 0 if the raster schedule is invalid (red border). */
 u8 video_init(void);

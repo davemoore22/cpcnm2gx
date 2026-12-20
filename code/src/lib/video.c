@@ -73,6 +73,22 @@ static void arm_separator_split(void) {
 }
 #endif
 
+#if NM2GX_FIXED_TOP
+static void arm_playfield_split(void) {
+
+	u16 start = scroll_get_crtc_start();
+
+	/* Main CRTC start stays fixed at the padded rail in physical RAM.
+	 * The moving origin is selected by SSA at the END of line 7.
+	 * Keep playfield SSCR active through this split; the uniform padded
+	 * rail is insensitive to fine scrolling.
+	 */
+	ASIC_SSA_HI = (u8)(start >> 8);
+	ASIC_SSA_LO = (u8)start;
+	ASIC_SPLT = VIDEO_PLAYFIELD_Y - 1u;
+}
+#endif
+
 /* Display-specific raster actions. */
 static void raster_playfield(void) {
 
@@ -80,6 +96,12 @@ static void raster_playfield(void) {
 #if NM2GX_HUD_MODE == 2
 	/* The previous frame disabled SPLT before leaving its linear section. */
 #if NM2GX_STATIONARY_SEPARATOR
+#if NM2GX_FIXED_TOP
+	/* Playfield uses pens 0-2: changing pen 3 here cannot affect it.
+	 * The same padded bitmap is metal at the top, black at the bottom.
+	 */
+	ASIC_PEN3 = COLOUR_SEPARATOR;
+#endif
 	arm_separator_split();
 
 	/* These limits are safe to set well before the HUD. Doing so here
@@ -181,8 +203,12 @@ static void raster_linear_finish(void) {
 	ASIC_PEN0 = COLOUR_FRAME;
 	ASIC_PRI = RASTER_TOP_END;
 #if NM2GX_STATIONARY_SEPARATOR
-	/* After the HUD, reserve pen 3 for the next frame's separator. */
+	/* After the HUD, prepare pen 3 for the next frame's fixed strip. */
+#if NM2GX_FIXED_TOP
+	ASIC_PEN3 = COLOUR_METAL;
+#else
 	ASIC_PEN3 = COLOUR_SEPARATOR;
+#endif
 #endif
 #if NM2GX_SCROLL_TEST
 	/* The critical VSYNC/R9 restoration has already happened. */
@@ -190,6 +216,10 @@ static void raster_linear_finish(void) {
 	cpct_setCRTCReg(1, VIDEO_SCROLL_CRTC_CHARS);
 #endif
 	scroll_commit();
+#if NM2GX_FIXED_TOP
+	/* Publish the camera origin to SSA only after consuming its movement. */
+	arm_playfield_split();
+#endif
 #endif
 #if NM2GX_HUD_DMA_TRACE
 	cpct_asicSetBorder(0);
@@ -257,9 +287,15 @@ u8 video_init(void) {
 	cpct_setCRTCReg(7, 30);
 	cpct_setCRTCReg(9, VIDEO_CHAR_HEIGHT - 1u);
 
+#if NM2GX_FIXED_TOP
+	/* Fixed main CRTC start: the camera no longer updates R12/R13. */
+	cpct_setCRTCReg(12, (u8)(VIDEO_SEPARATOR_SSA >> 8));
+	cpct_setCRTCReg(13, (u8)VIDEO_SEPARATOR_SSA);
+#else
 	/* Screen memory at 0xC000. */
 	cpct_setCRTCReg(12, (u8)(VIDEO_CRTC_START >> 8));
 	cpct_setCRTCReg(13, (u8)VIDEO_CRTC_START);
+#endif
 
 	cpct_memset((void *)VIDEO_VRAM_BASE, 0, VIDEO_VRAM_SIZE);
 
@@ -290,7 +326,9 @@ u8 video_init(void) {
 	hud_dma_init();
 #endif
 
-#if NM2GX_STATIONARY_SEPARATOR
+#if NM2GX_FIXED_TOP
+	arm_playfield_split();
+#elif NM2GX_STATIONARY_SEPARATOR
 	arm_separator_split();
 #elif NM2GX_HUD_MODE != 0
 	arm_hud_split();
@@ -299,7 +337,9 @@ u8 video_init(void) {
 	/* Pens 1 and 2 remain fixed; separator mode also switches pen 3. */
 	cpct_asicSetPalColour(1, COLOUR_SHADOW);
 	cpct_asicSetPalColour(2, COLOUR_METAL);
-#if NM2GX_STATIONARY_SEPARATOR
+#if NM2GX_FIXED_TOP
+	cpct_asicSetPalColour(3, COLOUR_METAL);
+#elif NM2GX_STATIONARY_SEPARATOR
 	cpct_asicSetPalColour(3, COLOUR_SEPARATOR);
 #else
 	cpct_asicSetPalColour(3, COLOUR_HIGHLIGHT);
