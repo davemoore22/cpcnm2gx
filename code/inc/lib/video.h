@@ -103,6 +103,27 @@
 #error Scrolling test requires the linear HUD (mode 2).
 #endif
 
+/* Test a one-character right inset using R1, matching SSCR's left mask.
+ * Keep VIDEO_SCREEN_BYTES at 80: the linear HUD always uses R1=40.
+ */
+#ifndef NM2GX_SCROLL_SYMMETRIC
+#define NM2GX_SCROLL_SYMMETRIC 0
+#endif
+
+#if NM2GX_SCROLL_SYMMETRIC && !NM2GX_SCROLL_TEST
+#error Symmetric scrolling requires NM2GX_SCROLL_TEST.
+#endif
+
+#define VIDEO_HUD_CRTC_CHARS (VIDEO_SCREEN_BYTES / 2u)
+
+#if NM2GX_SCROLL_SYMMETRIC
+#define VIDEO_SCROLL_CRTC_CHARS (VIDEO_HUD_CRTC_CHARS - 1u)
+#else
+#define VIDEO_SCROLL_CRTC_CHARS VIDEO_HUD_CRTC_CHARS
+#endif
+
+#define VIDEO_SCROLL_BYTES (VIDEO_SCROLL_CRTC_CHARS * 2u)
+
 /* Initialise the display and its raster schedule after hardware_init().
  * Returns 0 if the raster schedule is invalid (red border). */
 u8 video_init(void);

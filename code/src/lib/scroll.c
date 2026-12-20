@@ -5,7 +5,7 @@
 #if NM2GX_SCROLL_TEST
 
 #define SCROLL_RING_MASK 0x03FFu
-#define SCROLL_ROW_WORDS (VIDEO_SCREEN_BYTES / 2u)
+#define SCROLL_ROW_WORDS VIDEO_SCROLL_CRTC_CHARS
 #define SCROLL_WORD_PIXELS 8u
 #define SCROLL_HIDE_LEFT 0x80u
 
@@ -29,6 +29,8 @@ static volatile u8 g_scroll_request;
  * Each raster plane has 1024 CRTC words. Sixteen-word pattern repeats
  * exactly across the ring, so any coarse offset has valid video data.
  * The staggered metal marks reveal changes of coarse row as well as X.
+ * With pitch 39 the physical pattern also steps sideways by one word
+ * each character row; this is expected, not a world-rendering fault.
  */
 static void draw_test_ring(void) {
 
@@ -115,7 +117,7 @@ void scroll_commit(void) {
 		break;
 	}
 
-	/* One scanline per frame. Coarse Y steps are 40 CRTC words. */
+	/* One scanline per frame. Coarse Y uses the actual playfield R1 pitch. */
 	switch (request & (SCROLL_UP | SCROLL_DOWN)) {
 
 	case SCROLL_DOWN:

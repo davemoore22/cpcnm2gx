@@ -58,6 +58,12 @@ static void raster_hud(void) {
 	 * Do not change the proven R9 switch in the next callback.
 	 */
 	ASIC_SSCR = 0;
+#if NM2GX_SCROLL_SYMMETRIC
+	/* Widen the display before the fixed HUD split and R9=0.
+	 * The 8-line transition strip absorbs this width change.
+	 */
+	cpct_setCRTCReg(1, VIDEO_HUD_CRTC_CHARS);
+#endif
 #endif
 	ASIC_PEN0 = COLOUR_HUD;
 #if NM2GX_HUD_MODE == 2
@@ -126,6 +132,9 @@ static void raster_linear_finish(void) {
 	ASIC_PRI = RASTER_TOP_END;
 #if NM2GX_SCROLL_TEST
 	/* The critical VSYNC/R9 restoration has already happened. */
+#if NM2GX_SCROLL_SYMMETRIC
+	cpct_setCRTCReg(1, VIDEO_SCROLL_CRTC_CHARS);
+#endif
 	scroll_commit();
 #endif
 #if NM2GX_HUD_DMA_TRACE
@@ -177,7 +186,8 @@ u8 video_init(void) {
 	cpct_setVideoMode(VIDEO_MODE);
 	cpct_waitVSYNCStart();
 
-	cpct_setCRTCReg(1, VIDEO_SCREEN_BYTES / 2u);
+	/* Initial width: the HUD entry callback restores 40 if required. */
+	cpct_setCRTCReg(1, VIDEO_SCROLL_CRTC_CHARS);
 	cpct_setCRTCReg(2, 46);
 #if NM2GX_HUD_MODE == 2
 	cpct_setCRTCReg(4, 38u);
