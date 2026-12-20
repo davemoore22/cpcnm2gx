@@ -94,6 +94,15 @@
 #error DMA words must be aligned and fit after the HUD in the same raster slice.
 #endif
 
+/* Optional scrolling test; stable static frame remains the fallback. */
+#ifndef NM2GX_SCROLL_TEST
+#define NM2GX_SCROLL_TEST 0
+#endif
+
+#if NM2GX_SCROLL_TEST && NM2GX_HUD_MODE != 2
+#error Scrolling test requires the linear HUD (mode 2).
+#endif
+
 /* Initialise the display and its raster schedule after hardware_init().
  * Returns 0 if the raster schedule is invalid (red border). */
 u8 video_init(void);

@@ -134,6 +134,8 @@ NM2GX_HUD_SWITCH_PRI ?= 173
 NM2GX_HUD_DMA_TIMER ?= 1
 NM2GX_HUD_DMA_PAUSE ?= 50
 NM2GX_HUD_DMA_TRACE ?= 0
+# Hardware scroll diagnostic (keeps linear HUD, replaces upper frame/grid).
+NM2GX_SCROLL_TEST ?= 0
 
 Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
                  -DNM2GX_PROFILE=$(NM2GX_PROFILE) \
@@ -142,7 +144,8 @@ Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
                  -DNM2GX_HUD_SWITCH_PRI=$(NM2GX_HUD_SWITCH_PRI) \
                  -DNM2GX_HUD_DMA_TIMER=$(NM2GX_HUD_DMA_TIMER) \
                  -DNM2GX_HUD_DMA_PAUSE=$(NM2GX_HUD_DMA_PAUSE) \
-                 -DNM2GX_HUD_DMA_TRACE=$(NM2GX_HUD_DMA_TRACE)
+                 -DNM2GX_HUD_DMA_TRACE=$(NM2GX_HUD_DMA_TRACE) \
+                 -DNM2GX_SCROLL_TEST=$(NM2GX_SCROLL_TEST)
 Z80ASMFLAGS   := -l -o -s
 Z80CCINCLUDE  := -I$(CPCT_SRC) -I$(SRCDIR) -I$(INCDIR)
 Z80CCLINKARGS := -mz80 --no-std-crt0 -Wl-u \

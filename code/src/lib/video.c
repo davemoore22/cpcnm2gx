@@ -3,6 +3,7 @@
 #include "lib/hud.h"
 #include "lib/layout.h"
 #include "lib/raster.h"
+#include "lib/scroll.h"
 
 /* Initial Raster Positions */
 #define RASTER_TOP_END VIDEO_FRAME_TOP_HEIGHT
@@ -51,6 +52,13 @@ static void raster_playfield(void) {
 
 static void raster_hud(void) {
 
+#if NM2GX_SCROLL_TEST
+	/* Lines 168-175 are a transition strip in this diagnostic.
+	 * Clear BOTH fine offsets before the existing split on line 175.
+	 * Do not change the proven R9 switch in the next callback.
+	 */
+	ASIC_SSCR = 0;
+#endif
 	ASIC_PEN0 = COLOUR_HUD;
 #if NM2GX_HUD_MODE == 2
 	/* Change vertical row limits before R9, while C4 is still 21. */
@@ -116,6 +124,10 @@ static void raster_linear_finish(void) {
 	ASIC_SPLT = 0;
 	ASIC_PEN0 = COLOUR_FRAME;
 	ASIC_PRI = RASTER_TOP_END;
+#if NM2GX_SCROLL_TEST
+	/* The critical VSYNC/R9 restoration has already happened. */
+	scroll_commit();
+#endif
 #if NM2GX_HUD_DMA_TRACE
 	cpct_asicSetBorder(0);
 #endif
@@ -192,7 +204,11 @@ u8 video_init(void) {
 	cpct_asicSetBorder(0);
 
 	/* Construct the static display while all screen pens are black. */
+	#if NM2GX_SCROLL_TEST
+	scroll_init();
+#else
 	layout_draw();
+#endif
 	hud_draw();
 
 #if NM2GX_HUD_DMA_TIMER

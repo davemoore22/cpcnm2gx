@@ -4,6 +4,7 @@
 #include "lib/video.h"
 #include "lib/raster.h"
 #include "lib/profile.h"
+#include "lib/scroll.h"
 
 void game_start(void) {
 
@@ -30,6 +31,9 @@ void game_start(void) {
 #endif
 
 		/* Future game update */
+#if NM2GX_SCROLL_TEST
+		scroll_poll_input();
+#endif
 
 		/* Future display update */
 
