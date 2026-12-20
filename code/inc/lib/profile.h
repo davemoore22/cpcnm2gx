@@ -2,17 +2,9 @@
 
 #include <cpctelera.h>
 
-/* Override these from cfg/build_config.mk or the make command line. */
+/* Override this from cfg/build_config.mk or the make command line. */
 #ifndef NM2GX_PROFILE
 #define NM2GX_PROFILE 0
-#endif
-
-#ifndef NM2GX_PROFILE_FORCE_OVERRUN
-#define NM2GX_PROFILE_FORCE_OVERRUN 0
-#endif
-
-#if NM2GX_PROFILE_FORCE_OVERRUN && !NM2GX_PROFILE
-#error Forced overrun testing requires NM2GX_PROFILE.
 #endif
 
 #if NM2GX_PROFILE

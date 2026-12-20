@@ -2,10 +2,10 @@
 
 #include <cpctelera.h>
 
-/* Initialise the scrolling diagnostic or streamed floor. */
+/* Initialise the camera and initial streamed floor. */
 void scroll_init(void);
 
-/* Foreground: sample input, prepare incoming floor line if enabled,
+/* Foreground: sample input, prepare incoming floor edges,
  * then publish one movement request. */
 void scroll_poll_input(void);
 

@@ -46,9 +46,9 @@ void profile_frame_begin(u8 frame) {
 
 	g_previous_frame = frame;
 
-	if (elapsed > NM2GX_UPDATE_DIVISOR) {
+	if (elapsed > RASTER_FRAMES_PER_UPDATE) {
 
-		g_profile_stats.skipped_frames += (u16)(elapsed - NM2GX_UPDATE_DIVISOR);
+		g_profile_stats.skipped_frames += (u16)(elapsed - RASTER_FRAMES_PER_UPDATE);
 		profile_warn();
 
 	} else if (g_warning_remaining) {
@@ -76,7 +76,7 @@ void profile_frame_end(u8 frame) {
 	if (elapsed > g_profile_stats.max_elapsed_frames)
 		g_profile_stats.max_elapsed_frames = elapsed;
 
-	if (elapsed >= NM2GX_UPDATE_DIVISOR) {
+	if (elapsed >= RASTER_FRAMES_PER_UPDATE) {
 		++g_profile_stats.overruns;
 		profile_warn();
 	}

@@ -77,10 +77,8 @@ u8 raster_wait_frame(u8 previous) {
 	return current;
 }
 
-
 u8 raster_wait_update(u8 previous) {
 
-#if NM2GX_UPDATE_DIVISOR == 2
 	u8 frame = previous;
 
 	/* Skip intermediate odd frames; if late, resume at the latest
@@ -91,7 +89,4 @@ u8 raster_wait_update(u8 previous) {
 	} while (frame & 1u);
 
 	return frame;
-#else
-	return raster_wait_frame(previous);
-#endif
 }

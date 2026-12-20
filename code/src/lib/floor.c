@@ -1,8 +1,6 @@
 #include "lib/floor.h"
 #include "lib/video.h"
 
-#if NM2GX_ISO_FLOOR
-
 /* 32x16 projected diamond lattice: x +/- 2*y = 0 modulo 32.
  * Prepacked Mode 1 pen 1 mortar on pen 0. No per-pixel maths at runtime.
  * Pen 3 belongs to the raster frame/HUD and is never used here.
@@ -89,21 +87,13 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 		u8 marker = g_marker_x[world_y >> 4];
 		if (marker >= byte_x + first && marker < byte_x + VIDEO_SCROLL_BYTES)
 			plane[(start + marker - byte_x) & FLOOR_SLICE_MASK] = 0x0Fu;
-#if NM2GX_ISO_SCROLL_XY
 		/* A second set of markers farther into the wider floor. */
 		marker += 48u;
 		if (marker >= byte_x + first && marker < byte_x + VIDEO_SCROLL_BYTES)
 			plane[(start + marker - byte_x) & FLOOR_SLICE_MASK] = 0x0Fu;
-#endif
 	}
 }
 
-void floor_draw_line(u16 world_y) {
-
-	floor_draw_span(world_y, 0, 0);
-}
-
-#if NM2GX_ISO_SCROLL_XY
 #define FLOOR_WORD_MASK (FLOOR_SLICE_MASK >> 1)
 
 /* On Z80 u16 stores put the low byte at the lower address. All column
@@ -159,12 +149,9 @@ void floor_draw_column(u16 world_y, u8 world_word) {
 		}
 	}
 }
-#endif
 
 void floor_init(void) {
 
 	for (u16 y = 0; y < VIDEO_PLAYFIELD_HEIGHT; ++y)
-		floor_draw_line(y);
+		floor_draw_span(y, 0, 0);
 }
-
-#endif

@@ -35,13 +35,7 @@ static const u8 g_font[][7] = {
 /* HUD coordinates are local to the 24-line panel. */
 static u8 *hud_ptr(u8 x, u8 y) {
 
-#if NM2GX_HUD_MODE == 2
 	return (u8 *)VIDEO_HUD_BASE + (u16)y * VIDEO_SCREEN_BYTES + x;
-#elif NM2GX_HUD_MODE == 1
-	return cpct_getScreenPtr((void *)VIDEO_HUD_BASE, x, y);
-#else
-	return cpct_getScreenPtr((void *)VIDEO_VRAM_BASE, x, VIDEO_HUD_Y + y);
-#endif
 }
 
 /* Coordinates: x/width in bytes, y/height in scanlines.

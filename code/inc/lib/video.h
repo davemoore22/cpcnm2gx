@@ -40,106 +40,35 @@
 #define VIDEO_VRAM_SIZE 0x4000u
 #define VIDEO_CRTC_START 0x3000u
 
-/* HUD experiment: 0 = original, 1 = split/interleaved, 2 = split/linear. */
-#ifndef NM2GX_HUD_MODE
-#define NM2GX_HUD_MODE 0
-#endif
-
-#if NM2GX_HUD_MODE < 0 || NM2GX_HUD_MODE > 2
-#error NM2GX_HUD_MODE must be 0, 1 or 2.
-#endif
-
+/* Linear HUD: 24 consecutive 80-byte scanlines. */
 #define VIDEO_HUD_BASE 0x8000u
 #define VIDEO_HUD_SSA 0x2000u
 #define VIDEO_HUD_SIZE (VIDEO_SCREEN_BYTES * VIDEO_HUD_HEIGHT)
+#define VIDEO_HUD_CRTC_CHARS (VIDEO_SCREEN_BYTES / 2u)
 
-#if VIDEO_HUD_SIZE > 0x800u
-#error Linear HUD must fit within one 2 KB raster slice.
-#endif
+/* 39 CRTC words per scrolling row, with the first word masked by SSCR.
+ * HUD timing uses the full 40-word width.
+ */
+#define VIDEO_SCROLL_CRTC_CHARS (VIDEO_HUD_CRTC_CHARS - 1u)
+#define VIDEO_SCROLL_BYTES (VIDEO_SCROLL_CRTC_CHARS * 2u)
 
-/* Allow adjustment of the experimental R9 interrupt by one scanline. */
-#ifndef NM2GX_HUD_SWITCH_PRI
-#define NM2GX_HUD_SWITCH_PRI (VIDEO_HUD_Y - 1u)
-#endif
+/* Tested R9 switch and DMA2 one-shot timing (HSYNC ticks). */
+#define VIDEO_HUD_SWITCH_PRI 173u
+#define VIDEO_HUD_DMA_PAUSE 50u
+#define VIDEO_HUD_DMA_PROGRAM (VIDEO_HUD_BASE + VIDEO_HUD_SIZE)
 
-#if NM2GX_HUD_MODE == 2 && (NM2GX_HUD_SWITCH_PRI <= VIDEO_FRAME_BOTTOM_Y || NM2GX_HUD_SWITCH_PRI >= VIDEO_SCREEN_HEIGHT)
+#if VIDEO_HUD_SWITCH_PRI <= VIDEO_FRAME_BOTTOM_Y || VIDEO_HUD_SWITCH_PRI >= VIDEO_SCREEN_HEIGHT
 #error Invalid HUD R9 switch PRI.
 #endif
 
-/* Optional DMA2 one-shot interrupt to shorten the linear HUD wait. */
-#ifndef NM2GX_HUD_DMA_TIMER
-#define NM2GX_HUD_DMA_TIMER 0
+#if (VIDEO_HUD_DMA_PROGRAM & 1u) || VIDEO_HUD_SIZE + 4u > 0x800u
+#error HUD and aligned DMA words must fit in one 2 KB raster slice.
 #endif
 
-#ifndef NM2GX_HUD_DMA_PAUSE
-#define NM2GX_HUD_DMA_PAUSE 50u
-#endif
-
-#ifndef NM2GX_HUD_DMA_TRACE
-#define NM2GX_HUD_DMA_TRACE 0
-#endif
-
-#if NM2GX_HUD_DMA_TIMER && NM2GX_HUD_MODE != 2
-#error DMA HUD timing requires the linear HUD (mode 2).
-#endif
-
-#if NM2GX_HUD_DMA_TIMER && (NM2GX_HUD_DMA_PAUSE < 1 || NM2GX_HUD_DMA_PAUSE > 54)
-#error DMA pause must leave a guard interval before VSYNC.
-#endif
-
-/* Four bytes of physical RAM immediately after the linear HUD. */
-#define VIDEO_HUD_DMA_PROGRAM (VIDEO_HUD_BASE + VIDEO_HUD_SIZE)
-
-#if NM2GX_HUD_DMA_TIMER && ((VIDEO_HUD_DMA_PROGRAM & 1u) || VIDEO_HUD_SIZE + 4u > 0x800u)
-#error DMA words must be aligned and fit after the HUD in the same raster slice.
-#endif
-
-/* Optional scrolling test; stable static frame remains the fallback. */
-#ifndef NM2GX_SCROLL_TEST
-#define NM2GX_SCROLL_TEST 0
-#endif
-
-#if NM2GX_SCROLL_TEST && NM2GX_HUD_MODE != 2
-#error Scrolling test requires the linear HUD (mode 2).
-#endif
-
-/* Test a one-character right inset using R1, matching SSCR's left mask.
- * Keep VIDEO_SCREEN_BYTES at 80: the linear HUD always uses R1=40.
+/* The fixed top and bottom guards share one padded row in physical RAM
+ * underneath the ASIC mapping. Fine scroll and width may change here.
+ * Start from a freshly reset machine and initialise before paging ASIC.
  */
-#ifndef NM2GX_SCROLL_SYMMETRIC
-#define NM2GX_SCROLL_SYMMETRIC 0
-#endif
-
-#if NM2GX_SCROLL_SYMMETRIC && !NM2GX_SCROLL_TEST
-#error Symmetric scrolling requires NM2GX_SCROLL_TEST.
-#endif
-
-#define VIDEO_HUD_CRTC_CHARS (VIDEO_SCREEN_BYTES / 2u)
-
-#if NM2GX_SCROLL_SYMMETRIC
-#define VIDEO_SCROLL_CRTC_CHARS (VIDEO_HUD_CRTC_CHARS - 1u)
-#else
-#define VIDEO_SCROLL_CRTC_CHARS VIDEO_HUD_CRTC_CHARS
-#endif
-
-#define VIDEO_SCROLL_BYTES (VIDEO_SCROLL_CRTC_CHARS * 2u)
-
-/* Fixed separator experiment. Initialise physical RAM before paging in
- * the ASIC. One 80-byte character row is selected, with a padded row
- * on each side to tolerate the old fine scroll and width at the split.
- */
-#ifndef NM2GX_STATIONARY_SEPARATOR
-#define NM2GX_STATIONARY_SEPARATOR 0
-#endif
-
-#ifndef NM2GX_SEPARATOR_TRACE
-#define NM2GX_SEPARATOR_TRACE 0
-#endif
-
-#if NM2GX_STATIONARY_SEPARATOR && !NM2GX_SCROLL_TEST
-#error Fixed separator experiment requires the scrolling test.
-#endif
-
 #define VIDEO_SEPARATOR_RAM 0x4000u
 #define VIDEO_SEPARATOR_ROW_BYTES VIDEO_SCREEN_BYTES
 #define VIDEO_SEPARATOR_PLANE_BYTES (3u * VIDEO_SEPARATOR_ROW_BYTES)
@@ -147,44 +76,6 @@
 
 #if VIDEO_SEPARATOR_PLANE_BYTES > 0x800u
 #error Separator padding exceeds one raster slice.
-#endif
-
-/* Begin the frame from the existing padded separator RAM, then split
- * to the camera's circular VRAM address at the end of scanline 7.
- */
-#ifndef NM2GX_FIXED_TOP
-#define NM2GX_FIXED_TOP 0
-#endif
-
-#if NM2GX_FIXED_TOP && !NM2GX_STATIONARY_SEPARATOR
-#error Fixed top requires the stationary separator experiment.
-#endif
-
-/* First separator scanlines form a rail; the HUD transition remains
- * black once the existing PRI at 168 is serviced.
- */
-#ifndef NM2GX_BOTTOM_RAIL
-#define NM2GX_BOTTOM_RAIL 0
-#endif
-
-#if NM2GX_BOTTOM_RAIL && (!NM2GX_FIXED_TOP || !NM2GX_SCROLL_SYMMETRIC)
-#error Bottom rail requires the fixed top and symmetric scrolling.
-#endif
-
-#ifndef NM2GX_ISO_FLOOR
-#define NM2GX_ISO_FLOOR 0
-#endif
-
-#if NM2GX_ISO_FLOOR && (!NM2GX_FIXED_TOP || !NM2GX_SCROLL_SYMMETRIC)
-#error Isometric floor requires fixed top and symmetric scrolling.
-#endif
-
-#ifndef NM2GX_ISO_SCROLL_XY
-#define NM2GX_ISO_SCROLL_XY 0
-#endif
-
-#if NM2GX_ISO_SCROLL_XY && !NM2GX_ISO_FLOOR
-#error XY streaming requires the isometric floor experiment.
 #endif
 
 /* Initialise the display and its raster schedule after hardware_init().

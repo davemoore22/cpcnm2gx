@@ -4,8 +4,6 @@
 #include "lib/floor.h"
 #include "lib/raster.h"
 
-#if NM2GX_SCROLL_TEST
-
 #define SCROLL_RING_MASK 0x03FFu
 #define SCROLL_ROW_WORDS VIDEO_SCROLL_CRTC_CHARS
 #define SCROLL_WORD_PIXELS 8u
@@ -27,52 +25,10 @@ static u8 g_delay_x;
 static u8 g_fine_y;
 static volatile u8 g_scroll_request;
 
-#if NM2GX_ISO_FLOOR
 /* Foreground-owned coordinates of the prepared camera. The ISR only
  * consumes the one-byte request after all incoming edges are drawn. */
 static u16 g_world_y;
-#if NM2GX_ISO_SCROLL_XY
 static u16 g_world_x;
-#endif
-#else
-/* The pattern is deliberately periodic in physical VRAM, not a world map.
- * Each raster plane has 1024 CRTC words. Sixteen-word pattern repeats
- * exactly across the ring, so any coarse offset has valid video data.
- * The staggered metal marks reveal changes of coarse row as well as X.
- * With pitch 39 the physical pattern also steps sideways by one word
- * each character row; this is expected, not a world-rendering fault.
- */
-static void draw_test_ring(void) {
-
-	for (u8 raster = 0; raster < 8u; ++raster) {
-
-		u8 *dst = (u8 *)VIDEO_VRAM_BASE + ((u16)raster << 11);
-
-		for (u16 slot = 0; slot < 1024u; ++slot) {
-
-			u8 b0 = 0;
-			u8 b1 = 0;
-
-			if (!raster) {
-
-				b0 = 0xF0u;
-				b1 = 0xF0u;
-			} else if (!(slot & 3u)) {
-
-				b0 = 0x80u;
-			} else if ((slot & 15u) == 1u &&
-				(raster == 3u || raster == 4u)) {
-
-				b0 = 0x0Fu;
-			}
-
-			*dst++ = b0;
-			*dst++ = b1;
-		}
-	}
-}
-
-#endif
 
 void scroll_init(void) {
 
@@ -80,15 +36,9 @@ void scroll_init(void) {
 	g_delay_x = 0;
 	g_fine_y = 0;
 	g_scroll_request = 0;
-#if NM2GX_ISO_FLOOR
 	g_world_y = 0;
-#if NM2GX_ISO_SCROLL_XY
 	g_world_x = 0;
-#endif
 	floor_init();
-#else
-	draw_test_ring();
-#endif
 }
 
 void scroll_poll_input(void) {
@@ -106,7 +56,6 @@ void scroll_poll_input(void) {
 	if (cpct_isKeyPressed(Key_CursorDown) || cpct_isKeyPressed(Joy0_Down))
 		request |= SCROLL_DOWN;
 
-#if NM2GX_ISO_SCROLL_XY
 	/* At fine delay zero the first CRTC word of every row is invisible.
 	 * Right: recycle the next row's hidden word as our new right edge.
 	 * Left: regenerate our own hidden word before it becomes visible.
@@ -168,50 +117,18 @@ void scroll_poll_input(void) {
 	g_world_x = next_x;
 	g_world_y = next_y;
 	request = movement;
-#elif NM2GX_ISO_FLOOR
-	/* Vertical-only streaming experiment. Never publish movement before
-	 * the incoming line is finished. A missed frame simply holds position.
-	 * The previous request must be consumed before preparing another one.
-	 */
-	if (g_scroll_request)
-		return;
-
-	switch (request & (SCROLL_UP | SCROLL_DOWN)) {
-	case SCROLL_DOWN:
-		if (g_world_y >= FLOOR_WORLD_HEIGHT - VIDEO_PLAYFIELD_HEIGHT)
-			return;
-		floor_draw_line(g_world_y + VIDEO_PLAYFIELD_HEIGHT);
-		++g_world_y;
-		request = SCROLL_DOWN;
-		break;
-	case SCROLL_UP:
-		if (!g_world_y)
-			return;
-		--g_world_y;
-		floor_draw_line(g_world_y);
-		request = SCROLL_UP;
-		break;
-	default:
-		return;
-	}
-#endif
 	g_scroll_request = request;
 }
 
 void scroll_commit(void) {
 
 	u8 request = 0;
-#if !NM2GX_FIXED_TOP
-	u16 old_slot = g_slot;
-#endif
 
-#if NM2GX_UPDATE_DIVISOR == 2
 	/* This is the final raster callback, BEFORE raster.c increments the
 	 * frame counter. Consume requests only when the frame about to be
 	 * published is even. Odd frames retain the pending movement.
 	 */
 	if (raster_get_frame() & 1u)
-#endif
 	{
 		request = g_scroll_request;
 		g_scroll_request = 0;
@@ -264,15 +181,6 @@ void scroll_commit(void) {
 
 	g_slot &= SCROLL_RING_MASK;
 
-#if !NM2GX_FIXED_TOP
-	if (g_slot != old_slot) {
-
-		u16 start = VIDEO_CRTC_START | g_slot;
-		cpct_setCRTCReg(12, (u8)(start >> 8));
-		cpct_setCRTCReg(13, (u8)start);
-	}
-#endif
-
 	/* SSCR is cleared before the HUD in every frame, so restore even
 	 * when the camera is stationary. Fine X is in Mode 2 pixels.
 	 */
@@ -283,5 +191,3 @@ u16 scroll_get_crtc_start(void) {
 
 	return VIDEO_CRTC_START | g_slot;
 }
-
-#endif
