@@ -127,10 +127,15 @@ include $(CPCT_PATH)/cfg/global_paths.mk
 # Optional foreground frame diagnostics (0 for release builds).
 NM2GX_PROFILE ?= 1
 NM2GX_PROFILE_FORCE_OVERRUN ?= 0
+# HUD: 0 = original; 1 = interleaved split; 2 = experimental linear split.
+NM2GX_HUD_MODE ?= 2
+NM2GX_HUD_SWITCH_PRI ?= 173
 
 Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
                  -DNM2GX_PROFILE=$(NM2GX_PROFILE) \
-                 -DNM2GX_PROFILE_FORCE_OVERRUN=$(NM2GX_PROFILE_FORCE_OVERRUN)
+                 -DNM2GX_PROFILE_FORCE_OVERRUN=$(NM2GX_PROFILE_FORCE_OVERRUN) \
+                 -DNM2GX_HUD_MODE=$(NM2GX_HUD_MODE) \
+                 -DNM2GX_HUD_SWITCH_PRI=$(NM2GX_HUD_SWITCH_PRI)
 Z80ASMFLAGS   := -l -o -s
 Z80CCINCLUDE  := -I$(CPCT_SRC) -I$(SRCDIR) -I$(INCDIR)
 Z80CCLINKARGS := -mz80 --no-std-crt0 -Wl-u \

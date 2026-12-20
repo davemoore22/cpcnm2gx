@@ -10,7 +10,7 @@
 #define VIDEO_SCREEN_BYTES (VIDEO_SCREEN_WIDTH / 4u)
 #define VIDEO_CHAR_HEIGHT 8u
 
-/* Display regions (not yet a hardware screen split). */
+/* Display regions. */
 #define VIDEO_FRAME_TOP_HEIGHT 8u
 #define VIDEO_FRAME_SIDE_WIDTH 8u
 #define VIDEO_FRAME_BOTTOM_HEIGHT 8u
@@ -35,10 +35,36 @@
 #error Display regions exceed the screen height.
 #endif
 
-/* Current video memory layout (one standard CPC screen). */
+/* Main video memory layout. */
 #define VIDEO_VRAM_BASE 0xC000u
 #define VIDEO_VRAM_SIZE 0x4000u
 #define VIDEO_CRTC_START 0x3000u
+
+/* HUD experiment: 0 = original, 1 = split/interleaved, 2 = split/linear. */
+#ifndef NM2GX_HUD_MODE
+#define NM2GX_HUD_MODE 0
+#endif
+
+#if NM2GX_HUD_MODE < 0 || NM2GX_HUD_MODE > 2
+#error NM2GX_HUD_MODE must be 0, 1 or 2.
+#endif
+
+#define VIDEO_HUD_BASE 0x8000u
+#define VIDEO_HUD_SSA 0x2000u
+#define VIDEO_HUD_SIZE (VIDEO_SCREEN_BYTES * VIDEO_HUD_HEIGHT)
+
+#if VIDEO_HUD_SIZE > 0x800u
+#error Linear HUD must fit within one 2 KB raster slice.
+#endif
+
+/* Allow adjustment of the experimental R9 interrupt by one scanline. */
+#ifndef NM2GX_HUD_SWITCH_PRI
+#define NM2GX_HUD_SWITCH_PRI (VIDEO_HUD_Y - 1u)
+#endif
+
+#if NM2GX_HUD_MODE == 2 && (NM2GX_HUD_SWITCH_PRI <= VIDEO_FRAME_BOTTOM_Y || NM2GX_HUD_SWITCH_PRI >= VIDEO_SCREEN_HEIGHT)
+#error Invalid HUD R9 switch PRI.
+#endif
 
 /* Initialise the display and its raster schedule after hardware_init().
  * Returns 0 if the raster schedule is invalid (red border). */
