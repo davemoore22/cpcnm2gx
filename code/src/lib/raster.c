@@ -1,78 +1,64 @@
 #include "lib/raster.h"
 #include "lib/hardware.h"
 
-/* Raster Positions */
-#define RASTER_TOP_END 8u
-#define RASTER_HUD 168u
-#define RASTER_END 202u
-
-/* Raster Phases */
-#define RASTER_PHASE_PLAYFIELD 0u
-#define RASTER_PHASE_HUD 1u
-#define RASTER_PHASE_END 2u
-
-/* Raster Colours */
-#define COLOUR_FRAME cpctm_asicColor(11, 9, 6)
-#define COLOUR_PLAYFIELD cpctm_asicColor(2, 3, 4)
-#define COLOUR_HUD cpctm_asicColor(5, 4, 6)
-
 /* Private State */
-static volatile u8 g_raster_phase;
+static const raster_event_t *g_raster_first;
+static const raster_event_t *g_raster_current;
+static const raster_event_t *g_raster_end;
 static volatile u8 g_raster_frame;
 
 /* Private Functions */
 
 static void raster_interrupt(void) {
 
-	switch (g_raster_phase) {
+	const raster_event_t *event = g_raster_current;
+	const raster_event_t *next = event + 1;
+	u8 frame_end = (next == g_raster_end);
 
-	case RASTER_PHASE_PLAYFIELD:
+	if (frame_end)
+		next = g_raster_first;
 
-		ASIC_PRI = RASTER_HUD;
+	/* Arm the next interrupt before executing the current action. */
+	ASIC_PRI = next->line;
+	g_raster_current = next;
 
-		g_raster_phase = RASTER_PHASE_HUD;
+	event->callback();
 
-		ASIC_PEN0 = COLOUR_PLAYFIELD;
-
-		break;
-
-	case RASTER_PHASE_HUD:
-
-		ASIC_PEN0 = COLOUR_HUD;
-		ASIC_PRI = RASTER_END;
-
-		g_raster_phase = RASTER_PHASE_END;
-
-		break;
-
-	case RASTER_PHASE_END:
-
-	default:
-
-		ASIC_PEN0 = COLOUR_FRAME;
-		ASIC_PRI = RASTER_TOP_END;
-
-		g_raster_phase = RASTER_PHASE_PLAYFIELD;
-
+	/* Publish the new frame only after its final callback has finished. */
+	if (frame_end)
 		++g_raster_frame;
-
-		break;
-	}
 }
 
 /* Public Functions */
 
-void raster_init(void) {
+u8 raster_init(const raster_event_t *events, u8 count) {
 
-	g_raster_phase = RASTER_PHASE_PLAYFIELD;
+	/* Validate the schedule before touching the hardware. */
+	if (!events || !count)
+		return 0;
+
+	u8 previous = 0;
+
+	for (u8 i = 0; i < count; ++i) {
+
+		if (events[i].line <= previous || !events[i].callback)
+			return 0;
+
+		previous = events[i].line;
+	}
+
+	g_raster_first = events;
+	g_raster_current = events;
+	g_raster_end = events + count;
 	g_raster_frame = 0;
 
 	cpct_waitVSYNCStart();
 
-	ASIC_PEN0 = COLOUR_FRAME;
-	ASIC_PRI = RASTER_TOP_END;
+	ASIC_PRI = g_raster_current->line;
 
 	cpct_setInterruptHandler(raster_interrupt);
+
+	return 1;
 }
 
 u8 raster_get_frame(void) {
