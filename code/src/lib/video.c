@@ -61,25 +61,80 @@ static void raster_hud(void) {
 }
 
 #if NM2GX_HUD_MODE == 2
-static void raster_linear_hud(void) {
 
-	/* First attempt: switch at the end of the bottom frame / first HUD line.
-	 * PRI comparisons use CRTC row/raster counters, NOT physical scanlines
-	 * once R9 changes. Do not arm a normal line-202 IRQ in this region.
+#if NM2GX_HUD_DMA_TIMER
+/* DMA2 is reserved as a one-shot timer. Other DMA interrupt sources
+ * must remain inactive with this scheduler (IM 1, one expected IRQ).
+ * PAUSE is measured in HSYNC ticks with prescaler zero.
+ */
+static void hud_dma_init(void) {
+
+	u8 *program = (u8 *)VIDEO_HUD_DMA_PROGRAM;
+	u16 pause = 0x1000u | NM2GX_HUD_DMA_PAUSE;
+
+	/* PAUSE N, then INT | STOP. Explicit little-endian words in RAM. */
+	program[0] = (u8)pause;
+	program[1] = (u8)(pause >> 8);
+	program[2] = 0x30u;
+	program[3] = 0x40u;
+
+	/* Explicit manual DMA IRQ acknowledgement; no IM 2 needed. */
+	ASIC_IVR = 1u;
+	ASIC_DCSR = (ASIC_DCSR & ASIC_DMA_OTHER_ENABLES) | ASIC_DMA2_IRQ;
+}
+
+static void hud_dma_start(void) {
+
+	ASIC_DMA2_SAR_LO = (u8)VIDEO_HUD_DMA_PROGRAM;
+	ASIC_DMA2_SAR_HI = (u8)(VIDEO_HUD_DMA_PROGRAM >> 8);
+	ASIC_DMA2_PPR = 0u;
+	ASIC_DCSR = (ASIC_DCSR & ASIC_DMA_OTHER_ENABLES) |
+		ASIC_DMA2_IRQ | ASIC_DMA2_ENABLE;
+}
+#endif
+
+static void raster_linear_finish(void) {
+
+#if NM2GX_HUD_DMA_TIMER
+	/* The only possible IRQ here should be DMA2. Clear its latch and
+	 * explicitly leave the channel stopped. PRI is already armed for
+	 * the next frame by the raster scheduler.
 	 */
-	cpct_setCRTCReg(9, 0);
-	ASIC_PRI = 0xFFu; /* R9=0 cannot match raster 7. */
+	ASIC_DCSR = (ASIC_DCSR & ASIC_DMA_OTHER_ENABLES) | ASIC_DMA2_IRQ;
+#endif
 
-	/* Proof of concept only: busy-poll the VSYNC signal inside this ISR.
-	 * At VSYNC (C4=86, C9=0), restore normal 8-line rows.
-	 * No gameplay/sound work should depend on this callback being short.
+#if NM2GX_HUD_DMA_TRACE
+	cpct_asicSetBorder(cpctm_asicColor(15, 0, 15));
+#endif
+
+	/* Use the proven VSYNC edge for the exact R9 restoration.
+	 * With the timer enabled, only the guard interval is polled.
 	 */
 	cpct_waitVSYNCStart();
 	cpct_setCRTCReg(9, VIDEO_CHAR_HEIGHT - 1u);
 
-	ASIC_SPLT = 0; /* Avoid a repeated split while C4 traverses the border. */
+	ASIC_SPLT = 0;
 	ASIC_PEN0 = COLOUR_FRAME;
-	ASIC_PRI = RASTER_TOP_END; /* The scheduler has wrapped to this event. */
+	ASIC_PRI = RASTER_TOP_END;
+#if NM2GX_HUD_DMA_TRACE
+	cpct_asicSetBorder(0);
+#endif
+}
+
+static void raster_linear_hud(void) {
+
+	/* Keep the tested R9 transition and disable normal PRI matches
+	 * during the linear HUD (raster 7 cannot match while R9 is zero).
+	 */
+	cpct_setCRTCReg(9, 0);
+	ASIC_PRI = 0xFFu;
+
+#if NM2GX_HUD_DMA_TIMER
+	/* Return immediately. DMA2 supplies the scheduler's final IRQ. */
+	hud_dma_start();
+#else
+	raster_linear_finish();
+#endif
 }
 #else
 static void raster_end(void) {
@@ -88,11 +143,17 @@ static void raster_end(void) {
 }
 #endif
 
-/* Events run in ascending scanline order and repeat every frame. */
+/* Events are listed in ascending PRI order; 255 is the DMA sentinel. */
 static const raster_event_t g_video_rasters[] = {
 	{RASTER_TOP_END, raster_playfield}, {RASTER_HUD, raster_hud},
 #if NM2GX_HUD_MODE == 2
-	{NM2GX_HUD_SWITCH_PRI, raster_linear_hud}
+	{NM2GX_HUD_SWITCH_PRI, raster_linear_hud},
+#if NM2GX_HUD_DMA_TIMER
+	/* PRI 255 is a sentinel here, not a physical scanline.
+	 * Only DMA2 can interrupt in this phase with R9=0.
+	 * Frame publication remains after the final restoration callback. */
+	{0xFFu, raster_linear_finish},
+#endif
 #else
 	{RASTER_END, raster_end}
 #endif
@@ -133,6 +194,10 @@ u8 video_init(void) {
 	/* Construct the static display while all screen pens are black. */
 	layout_draw();
 	hud_draw();
+
+#if NM2GX_HUD_DMA_TIMER
+	hud_dma_init();
+#endif
 
 #if NM2GX_HUD_MODE != 0
 	arm_hud_split();

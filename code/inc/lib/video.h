@@ -66,6 +66,34 @@
 #error Invalid HUD R9 switch PRI.
 #endif
 
+/* Optional DMA2 one-shot interrupt to shorten the linear HUD wait. */
+#ifndef NM2GX_HUD_DMA_TIMER
+#define NM2GX_HUD_DMA_TIMER 0
+#endif
+
+#ifndef NM2GX_HUD_DMA_PAUSE
+#define NM2GX_HUD_DMA_PAUSE 50u
+#endif
+
+#ifndef NM2GX_HUD_DMA_TRACE
+#define NM2GX_HUD_DMA_TRACE 0
+#endif
+
+#if NM2GX_HUD_DMA_TIMER && NM2GX_HUD_MODE != 2
+#error DMA HUD timing requires the linear HUD (mode 2).
+#endif
+
+#if NM2GX_HUD_DMA_TIMER && (NM2GX_HUD_DMA_PAUSE < 1 || NM2GX_HUD_DMA_PAUSE > 54)
+#error DMA pause must leave a guard interval before VSYNC.
+#endif
+
+/* Four bytes of physical RAM immediately after the linear HUD. */
+#define VIDEO_HUD_DMA_PROGRAM (VIDEO_HUD_BASE + VIDEO_HUD_SIZE)
+
+#if NM2GX_HUD_DMA_TIMER && ((VIDEO_HUD_DMA_PROGRAM & 1u) || VIDEO_HUD_SIZE + 4u > 0x800u)
+#error DMA words must be aligned and fit after the HUD in the same raster slice.
+#endif
+
 /* Initialise the display and its raster schedule after hardware_init().
  * Returns 0 if the raster schedule is invalid (red border). */
 u8 video_init(void);
