@@ -37,10 +37,10 @@ void game_start(void) {
 		profile_frame_begin(frame);
 #endif
 
-		/* Update camera and prepare incoming background edges. */
-		scroll_poll_input();
-
-		/* Future display update */
+		/* Upload changed sprite halves early, before expensive edge work. */
+		u8 movement = scroll_poll_input();
+		player_update(movement);
+		scroll_prepare(movement);
 
 #if NM2GX_PROFILE
 		profile_frame_end(frame);

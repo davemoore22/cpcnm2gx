@@ -20,11 +20,6 @@
 #error Camera step must divide the hardware units and world travel.
 #endif
 
-#define SCROLL_LEFT  0x01u
-#define SCROLL_RIGHT 0x02u
-#define SCROLL_UP    0x04u
-#define SCROLL_DOWN  0x08u
-
 /* CRTC address in words, relative to 0x3000 (16 KiB CPC raster ring).
  * Fine X is the hardware rightwards delay in Mode 1 pixels;
  * fine Y is the vertical offset in scanlines.
@@ -52,7 +47,7 @@ void scroll_init(void) {
 	floor_init();
 }
 
-void scroll_poll_input(void) {
+u8 scroll_poll_input(void) {
 
 	u8 request = 0;
 
@@ -66,6 +61,25 @@ void scroll_poll_input(void) {
 		request |= SCROLL_UP;
 	if (cpct_isKeyPressed(Key_CursorDown) || cpct_isKeyPressed(Joy0_Down))
 		request |= SCROLL_DOWN;
+
+	/* Opposite keys cancel. A blocked component cannot animate a walk. */
+	if ((request & (SCROLL_LEFT | SCROLL_RIGHT)) == (SCROLL_LEFT | SCROLL_RIGHT))
+		request &= ~(SCROLL_LEFT | SCROLL_RIGHT);
+	if ((request & (SCROLL_UP | SCROLL_DOWN)) == (SCROLL_UP | SCROLL_DOWN))
+		request &= ~(SCROLL_UP | SCROLL_DOWN);
+	if (!g_world_x)
+		request &= ~SCROLL_LEFT;
+	if (g_world_x >= FLOOR_WORLD_WIDTH - VIDEO_SCROLL_BYTES * 4u)
+		request &= ~SCROLL_RIGHT;
+	if (!g_world_y)
+		request &= ~SCROLL_UP;
+	if (g_world_y >= FLOOR_WORLD_HEIGHT - VIDEO_PLAYFIELD_HEIGHT)
+		request &= ~SCROLL_DOWN;
+
+	return g_scroll_request ? 0 : request;
+}
+
+void scroll_prepare(u8 request) {
 
 	/* At fine delay zero the first CRTC word of every row is invisible.
 	 * Right: recycle the next row's hidden word as our new right edge.

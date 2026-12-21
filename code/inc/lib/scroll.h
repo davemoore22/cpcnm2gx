@@ -5,9 +5,17 @@
 /* Initialise the camera and initial streamed floor. */
 void scroll_init(void);
 
-/* Foreground: sample input, prepare incoming floor edges,
- * then publish one movement request. */
-void scroll_poll_input(void);
+/* Screen-space directions; diagonals combine one horizontal and vertical. */
+#define SCROLL_LEFT  0x01u
+#define SCROLL_RIGHT 0x02u
+#define SCROLL_UP    0x04u
+#define SCROLL_DOWN  0x08u
+
+/* Sample and resolve movement once, including world bounds. */
+u8 scroll_poll_input(void);
+
+/* Prepare incoming edges and publish the movement returned by poll. */
+void scroll_prepare(u8 request);
 
 /* Interrupt context: restore SSCR at every VSYNC; commit movement on game tick boundaries.
  * Called only after R9 and the linear HUD timing have been restored.
