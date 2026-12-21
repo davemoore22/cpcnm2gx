@@ -6,7 +6,7 @@
 #define ENEMY_SLOT_FIRST 1u
 
 /* Initialise eight diagnostic hardware enemies AFTER the ASIC is mapped.
- * Each slot gets one pattern upload; the three palette inks are shared. */
+ * Each slot gets its initial head and body; the palette inks are shared. */
 void enemy_init(void);
 
 /* Present the current world positions against the committed camera,

@@ -19,7 +19,7 @@ typedef struct {
 
 typedef struct {
 	u16 world_x, screen_x;
-	u8 screen_y, left, visible;
+	u8 screen_y, left, visible, displayed_left;
 } enemy_state_t;
 
 /* Eight independent horizontal patrols in clear floor, arranged
@@ -41,15 +41,30 @@ static enemy_state_t g_enemies[ENEMY_COUNT];
 /* The shared sprite palette uses indices 1-4 for the player.
  * Enemy indices 5-7 are opaque outline, shade and gold highlight.
  * Zero is transparent, including the corners of the pattern. */
-static const u8 g_enemy_pattern[ENEMY_SIZE][ENEMY_SIZE] = {
-	{0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0},
-	{0, 0, 0, 5, 7, 5, 0, 0, 0, 0, 5, 7, 5, 0, 0, 0},
-	{0, 0, 0, 5, 7, 7, 5, 5, 5, 5, 7, 7, 5, 0, 0, 0},
-	{0, 0, 0, 0, 5, 7, 7, 7, 7, 7, 7, 5, 0, 0, 0, 0},
-	{0, 0, 0, 5, 7, 7, 5, 7, 7, 5, 7, 7, 5, 0, 0, 0},
-	{0, 0, 0, 5, 7, 7, 7, 7, 7, 7, 7, 7, 5, 0, 0, 0},
-	{0, 0, 0, 0, 5, 7, 6, 6, 6, 6, 7, 5, 0, 0, 0, 0},
-	{0, 0, 5, 5, 5, 7, 7, 7, 7, 7, 7, 5, 5, 5, 0, 0},
+static const u8 g_enemy_heads[2][8][ENEMY_SIZE] = {
+	{ /* East (right) */
+		{0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		{0, 0, 0, 5, 7, 5, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0},
+		{0, 0, 0, 5, 7, 7, 5, 5, 7, 5, 0, 0, 0, 0, 0, 0},
+		{0, 0, 0, 0, 5, 7, 7, 7, 7, 7, 5, 0, 0, 0, 0, 0},
+		{0, 0, 0, 5, 7, 7, 7, 5, 7, 7, 7, 5, 5, 0, 0, 0},
+		{0, 0, 0, 5, 7, 7, 7, 7, 7, 7, 7, 7, 7, 5, 0, 0},
+		{0, 0, 0, 0, 5, 7, 6, 6, 6, 6, 7, 7, 5, 0, 0, 0},
+		{0, 0, 5, 5, 5, 7, 7, 7, 7, 7, 7, 5, 5, 5, 0, 0},
+	},
+	{ /* West (left) */
+		{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0},
+		{0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 5, 7, 5, 0, 0, 0},
+		{0, 0, 0, 0, 0, 0, 5, 7, 5, 5, 7, 7, 5, 0, 0, 0},
+		{0, 0, 0, 0, 0, 5, 7, 7, 7, 7, 7, 5, 0, 0, 0, 0},
+		{0, 0, 0, 5, 5, 7, 7, 7, 5, 7, 7, 7, 5, 0, 0, 0},
+		{0, 0, 5, 7, 7, 7, 7, 7, 7, 7, 7, 7, 5, 0, 0, 0},
+		{0, 0, 0, 5, 7, 7, 6, 6, 6, 6, 7, 5, 0, 0, 0, 0},
+		{0, 0, 5, 5, 5, 7, 7, 7, 7, 7, 7, 5, 5, 5, 0, 0},
+	},
+};
+
+static const u8 g_enemy_body[8][ENEMY_SIZE] = {
 	{0, 5, 7, 7, 5, 7, 7, 7, 7, 7, 7, 5, 7, 7, 5, 0},
 	{0, 5, 7, 6, 5, 5, 7, 7, 7, 7, 5, 5, 6, 7, 5, 0},
 	{0, 0, 5, 5, 0, 5, 7, 7, 7, 7, 5, 0, 5, 5, 0, 0},
@@ -74,6 +89,14 @@ static void enemy_update_all(u16 camera_x, u16 camera_y, u8 advance) {
 
 	for (u8 i = 0; i < ENEMY_COUNT; ++i) {
 
+		/* At the endpoint, face the direction of the next step. */
+		if (advance) {
+			if (e->world_x == p->max_x)
+				e->left = 1;
+			else if (e->world_x == p->min_x)
+				e->left = 0;
+		}
+
 		/* For now, disable partially visible sprites rather than
 		 * allow hardware graphics to overlap the guards or HUD. */
 		if (e->world_x >= left && e->world_x <= right &&
@@ -92,6 +115,15 @@ static void enemy_update_all(u16 camera_x, u16 camera_y, u8 advance) {
 				e->screen_y = y;
 			}
 
+			/* Upload only a changed head, before revealing a hidden slot.
+			 * Off-screen turns require no ASIC pattern writes. */
+			if (e->left != e->displayed_left) {
+				cpct_memcpy((void *)(ASIC_SPRITE_PATTERN +
+					((u16)(ENEMY_SLOT_FIRST + i) << 8)),
+					g_enemy_heads[e->left], sizeof(g_enemy_heads[0]));
+				e->displayed_left = e->left;
+			}
+
 			if (!e->visible) {
 				attr[ASIC_SPRITE_MAG_OFFSET] = ENEMY_MAG;
 				e->visible = 1;
@@ -102,13 +134,8 @@ static void enemy_update_all(u16 camera_x, u16 camera_y, u8 advance) {
 		}
 
 		/* Advance all patrols, even if they are off-screen.
-		 * No AI, collision checks or sprite pattern writes. */
+		 * No AI or collision checks. */
 		if (advance) {
-			if (e->world_x == p->max_x)
-				e->left = 1;
-			else if (e->world_x == p->min_x)
-				e->left = 0;
-
 			if (e->left)
 				e->world_x -= ENEMY_STEP;
 			else
@@ -128,8 +155,8 @@ void enemy_init(void) {
 	ASIC_SPRITE_PALETTE[5] = cpctm_asicColor(6, 4, 3);
 	ASIC_SPRITE_PALETTE[6] = cpctm_asicColor(15, 12, 7);
 
-	/* Each hardware sprite has its own pattern RAM. All eight
-	 * use the same 256-byte source, uploaded once per slot. */
+	/* Each slot gets its initial facing and the shared lower body.
+	 * Subsequent turns only change the first 128 bytes. */
 	for (u8 i = 0; i < ENEMY_COUNT; ++i) {
 		u8 slot = ENEMY_SLOT_FIRST + i;
 		volatile u8 *attr = ASIC_SPRITE_ATTR + slot * ASIC_SPRITE_ATTR_STRIDE;
@@ -137,10 +164,13 @@ void enemy_init(void) {
 		attr[ASIC_SPRITE_MAG_OFFSET] = 0;
 		attr[3] = 0; /* all displayed Y coordinates fit in a byte */
 		cpct_memcpy((void *)(ASIC_SPRITE_PATTERN + ((u16)slot << 8)),
-			g_enemy_pattern, sizeof(g_enemy_pattern));
+			g_enemy_heads[g_patrols[i].start_left], sizeof(g_enemy_heads[0]));
+		cpct_memcpy((void *)(ASIC_SPRITE_PATTERN + ((u16)slot << 8) + 128u),
+			g_enemy_body, sizeof(g_enemy_body));
 
 		g_enemies[i].world_x = g_patrols[i].start_x;
 		g_enemies[i].left = g_patrols[i].start_left;
+		g_enemies[i].displayed_left = g_patrols[i].start_left;
 		g_enemies[i].screen_x = 0xFFFFu;
 		g_enemies[i].screen_y = 0xFFu;
 		g_enemies[i].visible = 0;
