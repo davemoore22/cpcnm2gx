@@ -12,6 +12,6 @@ void enemy_init(void);
 /* Present prepared world positions against the committed camera. */
 void enemy_present(u16 camera_x, u16 camera_y);
 
-/* Prepare the next pursuit steps towards the player's world feet.
+/* Prepare the next pursuit steps towards assigned offsets around the player.
  * Alternates four actors per tick; does not touch the ASIC. */
 void enemy_step(u16 target_x, u16 target_y);

@@ -4,11 +4,10 @@
 #include "lib/collision.h"
 #include "lib/scroll.h"
 
-/* Pursuit test. Slots 1..8 are enemies, slot 0 is the
+/* Surrounding test. Slots 1..8 are enemies, slot 0 is the
  * player. Slots 9..15 remain available for projectiles/effects. */
 #define ENEMY_SIZE 16u
-#define ENEMY_STOP_X 8u
-#define ENEMY_STOP_Y 6u
+#define ENEMY_STOP_RADIUS 2
 #define ENEMY_FEET_X 8u
 #define ENEMY_FEET_Y 15u
 #define ENEMY_MAG 0x09u
@@ -34,6 +33,17 @@ static const enemy_spawn_t g_spawns[ENEMY_COUNT] = {
 	{206,  79, 0}, {248,  79, 1},
 	{168, 127, 1}, {272, 127, 0},
 	{208, 151, 1}, {290, 151, 0},
+};
+
+/* Eight assigned attack positions on a projected 48x24 ellipse.
+ * The table is indexed by enemy slot, not by the player's facing.
+ * Signed deltas let goals extend past the world edge without wrapping;
+ * collision_resolve still rejects any illegal movement. */
+static const signed char g_attack_offsets[ENEMY_COUNT][2] = {
+	{-24,   0}, {24,   0},
+	{-18,  -8}, {18,  -8},
+	{-18,   8}, {18,   8},
+	{  0, -12}, { 0,  12},
 };
 
 static enemy_state_t g_enemies[ENEMY_COUNT];
@@ -172,14 +182,19 @@ void enemy_step(u16 target_x, u16 target_y) {
 		enemy_state_t *e = &g_enemies[i];
 		u8 request = 0;
 
-		/* A small per-axis dead zone avoids overshooting the player. */
-		if (e->world_x > target_x + ENEMY_STOP_X)
+		/* Aim for an assigned position around the player, not directly
+		 * at the player. Signed differences are safe at the world edges
+		 * and remain well within a 16-bit int for this 512x512 map. */
+		int dx = (int)target_x - (int)e->world_x + g_attack_offsets[i][0];
+		int dy = (int)target_y - (int)e->world_y + g_attack_offsets[i][1];
+
+		if (dx < -ENEMY_STOP_RADIUS)
 			request = SCROLL_LEFT;
-		else if (target_x > e->world_x + ENEMY_STOP_X)
+		else if (dx > ENEMY_STOP_RADIUS)
 			request = SCROLL_RIGHT;
-		if (e->world_y > target_y + ENEMY_STOP_Y)
+		if (dy < -ENEMY_STOP_RADIUS)
 			request |= SCROLL_UP;
-		else if (target_y > e->world_y + ENEMY_STOP_Y)
+		else if (dy > ENEMY_STOP_RADIUS)
 			request |= SCROLL_DOWN;
 
 		if (!request)
