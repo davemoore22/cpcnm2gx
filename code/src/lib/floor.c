@@ -46,6 +46,76 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 	enemy_overlay_span(world_y, world_word, skip_first);
 }
 
+/* Incoming columns are always one CRTC word wide. A run contains
+ * 1..8 scanlines within a single dictionary block and raster group.
+ * Keep the lookup/clip logic in C but copy the rows with registers. */
+#ifdef __SDCC
+
+u8 * volatile g_floor_column_dst;
+const u8 * volatile g_floor_column_src;
+volatile u8 g_floor_column_rows;
+
+static void floor_copy_column_z80(void) __naked {
+
+	__asm
+		ld de, (_g_floor_column_dst)
+		ld hl, (_g_floor_column_src)
+		ld a, (_g_floor_column_rows)
+		ld b, a
+
+	 nm2gx_column_row:
+		ld a, (hl)
+		ld (de), a
+		inc hl
+		inc de
+		ld a, (hl)
+		ld (de), a
+		djnz nm2gx_column_next
+		ret
+
+	 nm2gx_column_next:
+		/* Return destination to the start of the word, then
+		 * advance one CPC raster plane. */
+		dec de
+		ld a, d
+		add a, #8
+		ld d, a
+
+		/* HL points at the second byte; skip seven more bytes
+		 * to reach the same phase in the next source row. */
+		ld a, l
+		add a, #7
+		ld l, a
+		jr nc, nm2gx_column_row
+		inc h
+		jr nm2gx_column_row
+	__endasm;
+}
+
+static void floor_copy_column_run(u8 *dst, const u8 *src, u8 count) {
+
+	g_floor_column_dst = dst;
+	g_floor_column_src = src;
+	g_floor_column_rows = count;
+	floor_copy_column_z80();
+}
+
+#else
+
+static void floor_copy_column_run(u8 *dst, const u8 *src, u8 count) {
+
+	for (;;) {
+		dst[0] = src[0];
+		dst[1] = src[1];
+		if (!--count)
+			break;
+		src += CAVE_BLOCK_BYTES;
+		dst += 0x800u;
+	}
+}
+
+#endif
+
 void floor_draw_column(u16 world_y, u8 world_word) {
 
 	u8 block_x = world_word >> 2;
@@ -71,14 +141,7 @@ void floor_draw_column(u16 world_y, u8 world_word) {
 		offset = (offset + VIDEO_SCROLL_BYTES) & FLOOR_SLICE_MASK;
 
 		/* All words are even-aligned and cannot straddle a plane. */
-		for (;;) {
-			dst[0] = src[0];
-			dst[1] = src[1];
-			if (!--count)
-				break;
-			src += CAVE_BLOCK_BYTES;
-			dst += 0x800u;
-		}
+		floor_copy_column_run(dst, src, count);
 	}
 
 	enemy_overlay_column(world_y - VIDEO_PLAYFIELD_HEIGHT, world_word);

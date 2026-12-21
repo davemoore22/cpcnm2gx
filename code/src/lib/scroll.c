@@ -3,6 +3,7 @@
 #include "lib/hardware.h"
 #include "lib/floor.h"
 #include "lib/raster.h"
+#include "lib/profile.h"
 
 #define SCROLL_RING_MASK 0x03FFu
 #define SCROLL_ROW_WORDS VIDEO_SCROLL_CRTC_CHARS
@@ -131,6 +132,12 @@ void scroll_prepare(u8 request) {
 	 */
 	u8 next_word = (u8)((next_x + 7u) >> 3);
 	u8 skip_first = !(next_x & 7u);
+
+#if NM2GX_PROFILE == 2
+	/* Green is horizontal edge work; yellow isolates vertical spans. */
+	if (request & (SCROLL_UP | SCROLL_DOWN))
+		cpct_asicSetBorder(cpctm_asicColor(15, 15, 0));
+#endif
 
 	switch (request & (SCROLL_UP | SCROLL_DOWN)) {
 	case SCROLL_DOWN:
