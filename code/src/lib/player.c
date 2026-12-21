@@ -3,6 +3,8 @@
 #include "lib/video.h"
 #include "lib/floor.h"
 #include "lib/assets.h"
+#include "lib/collision.h"
+#include "lib/scroll.h"
 
 /* The upper and lower eight scanlines of one 16x16 ASIC pattern are
  * independently replaceable. Eight facings and three leg poses use
@@ -28,6 +30,8 @@ static u8 g_body_masks[8];
 static u8 g_next_masks[8];
 static u16 g_mask_x, g_mask_y;
 static u8 g_mask_valid;
+static u16 g_world_x, g_world_y;
+static u16 g_sprite_x, g_sprite_y;
 static const u8 g_clear_row[16] = {0};
 
 /* Four pair-keep values per mask nibble; two table lookups mask
@@ -138,9 +142,27 @@ done:
  * X magnification 2 and Y magnification 1 match Mode 1 graphics.
  * The CRTC starts at coordinate 0, with the first word masked.
  */
-#define PLAYER_SPRITE_X ((PLAYER_FEET_X - 8u) * 2u)
-#define PLAYER_SPRITE_Y (VIDEO_PLAYFIELD_Y + PLAYER_FEET_Y - 15u)
 #define PLAYER_SPRITE_MAG 0x09u
+
+/* Sprite position is refreshed at the published game boundary, in the
+ * same foreground phase as the sprite pattern. Do not write coordinates
+ * during the preceding expensive background edge preparation. */
+static void player_place(u16 feet_x, u16 feet_y) {
+
+	u16 x = (feet_x - 8u) * 2u;
+	u16 y = VIDEO_PLAYFIELD_Y + feet_y - 15u;
+
+	if (x != g_sprite_x) {
+		ASIC_SPRITE_ATTR[0] = (u8)x;
+		ASIC_SPRITE_ATTR[1] = (u8)(x >> 8);
+		g_sprite_x = x;
+	}
+	if (y != g_sprite_y) {
+		ASIC_SPRITE_ATTR[2] = (u8)y;
+		ASIC_SPRITE_ATTR[3] = (u8)(y >> 8);
+		g_sprite_y = y;
+	}
+}
 
 void player_init(void) {
 
@@ -164,15 +186,16 @@ void player_init(void) {
 	ASIC_SPRITE_PALETTE[2] = cpctm_asicColor(15, 11, 7);
 	ASIC_SPRITE_PALETTE[3] = cpctm_asicColor(13, 15, 15);
 
-	ASIC_SPRITE_ATTR[0] = (u8)PLAYER_SPRITE_X;
-	ASIC_SPRITE_ATTR[1] = (u8)(PLAYER_SPRITE_X >> 8);
-	ASIC_SPRITE_ATTR[2] = (u8)PLAYER_SPRITE_Y;
-	ASIC_SPRITE_ATTR[3] = (u8)(PLAYER_SPRITE_Y >> 8);
+	g_world_x = PLAYER_FEET_X;
+	g_world_y = PLAYER_FEET_Y;
+	g_sprite_x = 0xFFFFu;
+	g_sprite_y = 0xFFFFu;
+	player_place(PLAYER_FEET_X, PLAYER_FEET_Y);
 	ASIC_SPRITE_ATTR[ASIC_SPRITE_MAG_OFFSET] = PLAYER_SPRITE_MAG;
 }
 
 
-void player_update(u8 movement, u16 camera_x, u16 camera_y) {
+void player_update(u8 movement, u16 world_x, u16 world_y) {
 
 	u8 body = g_body;
 
@@ -194,19 +217,50 @@ void player_update(u8 movement, u16 camera_x, u16 camera_y) {
 		}
 	}
 
-	/* Current committed camera, not the movement being prepared.
+	/* Current committed world feet, not the movement being prepared.
 	 * The lower eight rows are the only ones masked in this trial.
 	 */
 	const u8 *hidden = g_body_masks;
-	if (!g_mask_valid || camera_x != g_mask_x || camera_y != g_mask_y) {
+	if (!g_mask_valid || world_x != g_mask_x || world_y != g_mask_y) {
 		floor_lower_occlusion(
-			camera_x + PLAYER_SPRITE_X / 2u,
-			camera_y + PLAYER_SPRITE_Y - VIDEO_PLAYFIELD_Y + 8u,
+			world_x - 8u, world_y - 7u,
 			g_next_masks);
 		hidden = g_next_masks;
-		g_mask_x = camera_x;
-		g_mask_y = camera_y;
+		g_mask_x = world_x;
+		g_mask_y = world_y;
 		g_mask_valid = 1;
 	}
 	player_set_body(body, hidden);
+}
+
+u8 player_step(u8 request, u16 camera_x, u16 camera_y) {
+
+	/* The camera has committed the previous prepared step. Show the
+	 * matching actor position before computing the next step. */
+	player_place(g_world_x - camera_x, g_world_y - camera_y);
+
+	u8 movement = collision_resolve(request, g_world_x, g_world_y);
+	player_update(movement, g_world_x, g_world_y);
+
+	if (movement & SCROLL_LEFT)
+		g_world_x -= SCROLL_STEP;
+	else if (movement & SCROLL_RIGHT)
+		g_world_x += SCROLL_STEP;
+	if (movement & SCROLL_UP)
+		g_world_y -= SCROLL_STEP;
+	else if (movement & SCROLL_DOWN)
+		g_world_y += SCROLL_STEP;
+
+	/* Aim for the usual centre, but let scroll_follow clamp the camera
+	 * independently. The player can walk freely within the visible
+	 * world when either camera axis has reached its travel limit. */
+	u16 target_x = g_world_x > PLAYER_FEET_X ? g_world_x - PLAYER_FEET_X : 0;
+	u16 target_y = g_world_y > PLAYER_FEET_Y ? g_world_y - PLAYER_FEET_Y : 0;
+	return scroll_follow(target_x, target_y);
+}
+
+void player_get_position(u16 *x, u16 *y) {
+
+	*x = g_world_x;
+	*y = g_world_y;
 }

@@ -9,6 +9,6 @@ u8 collision_tile_walkable(u8 u, u8 v);
  * The footprint is a small square in logical isometric space. */
 u8 collision_walkable(u16 x, u16 y);
 
-/* Resolve a normalised, world-bounds-clipped screen movement mask.
+/* Resolve a normalised screen movement mask.
  * A blocked diagonal slides along an available axis instead. */
 u8 collision_resolve(u8 movement, u16 x, u16 y);

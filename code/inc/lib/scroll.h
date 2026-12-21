@@ -12,10 +12,14 @@ void scroll_init(void);
 #define SCROLL_UP    0x04u
 #define SCROLL_DOWN  0x08u
 
-/* Sample and resolve movement once, including world bounds. */
+/* Sample player input, cancelling opposing directions. Camera limits
+ * deliberately do not restrict player movement. */
 u8 scroll_poll_input(void);
 
-/* Prepare incoming edges and publish the movement returned by poll. */
+/* Resolve a desired camera origin to one legal camera step. */
+u8 scroll_follow(u16 target_x, u16 target_y);
+
+/* Prepare incoming edges and publish the camera movement. */
 void scroll_prepare(u8 request);
 
 /* Interrupt context: restore SSCR at every VSYNC; commit movement on game tick boundaries.
