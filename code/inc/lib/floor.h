@@ -19,3 +19,9 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first);
  * of the current viewport. Only call for the hidden incoming edge.
  */
 void floor_draw_column(u16 world_y, u8 world_word);
+
+/* Test lower eight sprite rows at a single screen-space world X.
+ * Bit 0 corresponds to lower_y, bit 7 to the feet at lower_y+7.
+ * A set bit means visible foreground rock is nearer than the feet.
+ */
+u8 floor_lower_occlusion(u16 world_x, u16 lower_y);

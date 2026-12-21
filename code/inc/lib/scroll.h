@@ -24,3 +24,8 @@ void scroll_commit(void);
 
 /* CRTC word address of the current camera; used as SSA with a fixed top. */
 u16 scroll_get_crtc_start(void);
+
+/* Foreground camera origin, in projected world pixels. Read at the
+ * published game boundary, before preparing the next movement.
+ */
+void scroll_get_camera(u16 *x, u16 *y);

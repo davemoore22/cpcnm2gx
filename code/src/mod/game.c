@@ -39,7 +39,9 @@ void game_start(void) {
 
 		/* Upload changed sprite halves early, before expensive edge work. */
 		u8 movement = scroll_poll_input();
-		player_update(movement);
+		u16 camera_x, camera_y;
+		scroll_get_camera(&camera_x, &camera_y);
+		player_update(movement, camera_x, camera_y);
 		scroll_prepare(movement);
 
 #if NM2GX_PROFILE

@@ -1,6 +1,7 @@
 #include "lib/player.h"
 #include "lib/hardware.h"
 #include "lib/video.h"
+#include "lib/floor.h"
 
 /* The upper and lower eight scanlines of one 16x16 ASIC pattern are
  * independently replaceable. Eight facings and three leg poses use
@@ -138,6 +139,10 @@ static const u8 g_facing_by_movement[16] = {
 static u8 g_facing;
 static u8 g_body;
 static u8 g_walk_ticks;
+static u8 g_body_mask;
+static u16 g_mask_x, g_mask_y;
+static u8 g_mask_valid;
+static const u8 g_clear_row[16] = {0};
 
 static void player_set_head(u8 facing) {
 
@@ -145,11 +150,39 @@ static void player_set_head(u8 facing) {
 	g_facing = facing;
 }
 
-static void player_set_body(u8 body) {
+static void player_set_body(u8 body, u8 hidden) {
 
-	cpct_memcpy((void *)(ASIC_SPRITE_PATTERN + PLAYER_HALF_BYTES),
-		g_player_bodies[body], PLAYER_HALF_BYTES);
+	u8 changed = g_body_mask ^ hidden;
+
+	if (body != g_body)
+		changed |= (u8)~hidden;
+
+	if (!changed)
+		goto done;
+
+	if (!hidden) {
+		/* Fast path: visible whole body. */
+		cpct_memcpy((void *)(ASIC_SPRITE_PATTERN + PLAYER_HALF_BYTES),
+			g_player_bodies[body], PLAYER_HALF_BYTES);
+	} else {
+		/* Upload only changed rows. Hidden rows are actual pen-zero
+		 * transparency, not a palette colour substitution. */
+		u8 bit = 1;
+		for (u8 row = 0; row < 8u; ++row) {
+			if (changed & bit) {
+				u8 offset = row << 4;
+				const u8 *src = (hidden & bit) ? g_clear_row :
+					g_player_bodies[body] + offset;
+				cpct_memcpy((void *)(ASIC_SPRITE_PATTERN + PLAYER_HALF_BYTES + offset),
+					src, 16u);
+			}
+			bit <<= 1;
+		}
+	}
+
+done:
 	g_body = body;
+	g_body_mask = hidden;
 }
 
 /* Hardware X uses Mode 2 pixel units, regardless of screen mode.
@@ -167,7 +200,11 @@ void player_init(void) {
 	 */
 	ASIC_SPRITE_ATTR[ASIC_SPRITE_MAG_OFFSET] = 0;
 	player_set_head(PLAYER_SOUTH);
-	player_set_body(PLAYER_IDLE);
+	/* Force initial full upload regardless of zero-initialised state. */
+	g_body = 0xFFu;
+	g_body_mask = 0;
+	g_mask_valid = 0;
+	player_set_body(PLAYER_IDLE, 0);
 	g_walk_ticks = 0;
 
 	ASIC_SPRITE_PALETTE[0] = cpctm_asicColor(1, 1, 2);
@@ -183,27 +220,39 @@ void player_init(void) {
 }
 
 
-void player_update(u8 movement) {
+void player_update(u8 movement, u16 camera_x, u16 camera_y) {
+
+	u8 body = g_body;
 
 	if (!movement) {
 		g_walk_ticks = 0;
-		if (g_body != PLAYER_IDLE)
-			player_set_body(PLAYER_IDLE);
-		return;
+		body = PLAYER_IDLE;
+	} else {
+		u8 facing = g_facing_by_movement[movement & 15u];
+		if (facing != g_facing)
+			player_set_head(facing);
+
+		/* Five game updates per walking pose. */
+		if (body == PLAYER_IDLE) {
+			body = PLAYER_STEP_A;
+			g_walk_ticks = 0;
+		} else if (++g_walk_ticks >= PLAYER_WALK_TICKS) {
+			body = body == PLAYER_STEP_A ? PLAYER_STEP_B : PLAYER_STEP_A;
+			g_walk_ticks = 0;
+		}
 	}
 
-	u8 facing = g_facing_by_movement[movement & 15u];
-	if (facing != g_facing)
-		player_set_head(facing);
-
-	/* First movement starts a step immediately. Hold each walking pose
-	 * for five game updates (200 ms at the current 25 Hz cadence).
+	/* Current committed camera, not the movement being prepared.
+	 * The lower eight rows are the only ones masked in this trial.
 	 */
-	if (g_body == PLAYER_IDLE) {
-		player_set_body(PLAYER_STEP_A);
-		g_walk_ticks = 0;
-	} else if (++g_walk_ticks >= PLAYER_WALK_TICKS) {
-		player_set_body(g_body == PLAYER_STEP_A ? PLAYER_STEP_B : PLAYER_STEP_A);
-		g_walk_ticks = 0;
+	u8 hidden = g_body_mask;
+	if (!g_mask_valid || camera_x != g_mask_x || camera_y != g_mask_y) {
+		hidden = floor_lower_occlusion(
+			camera_x + PLAYER_SPRITE_X / 2u + 8u,
+			camera_y + PLAYER_SPRITE_Y - VIDEO_PLAYFIELD_Y + 8u);
+		g_mask_x = camera_x;
+		g_mask_y = camera_y;
+		g_mask_valid = 1;
 	}
+	player_set_body(body, hidden);
 }

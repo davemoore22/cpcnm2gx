@@ -220,3 +220,9 @@ u16 scroll_get_crtc_start(void) {
 
 	return VIDEO_CRTC_START | g_slot;
 }
+
+void scroll_get_camera(u16 *x, u16 *y) {
+
+	*x = g_world_x;
+	*y = g_world_y;
+}

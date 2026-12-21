@@ -86,3 +86,35 @@ void floor_init(void) {
 	for (u16 y = 0; y < VIDEO_PLAYFIELD_HEIGHT; ++y)
 		floor_draw_span(y, 0, 0);
 }
+
+u8 floor_lower_occlusion(u16 world_x, u16 lower_y) {
+
+	/* Sample at the centre of each four-pixel group (stage 3 is
+	 * deliberately a whole-row approximation, not diagonal clipping).
+	 */
+	u8 col = world_x >> 5;
+	u8 pixel = 1u << ((world_x >> 2) & 7u);
+	u16 foot_y = lower_y + 7u;
+	u8 foot_band = foot_y >> 3;
+	u8 foot_phase = foot_y & 7u;
+	u8 hidden = 0;
+	u8 row_bit = 1;
+
+	for (u8 row = 0; row < 8u; ++row) {
+		u16 y = lower_y + row;
+		u8 block = g_cave_map[y >> 4][col];
+		const u8 *mask = g_cave_occlusion[block] + ((y & 15u) << 1);
+
+		/* A wall's ground centre is at band*8+7. Same-depth ties
+		 * favour the player. Prior bands cannot be in front of feet.
+		 */
+		if ((y >> 3) == foot_band) {
+			if ((mask[1] & pixel) || (foot_phase < 7u && (mask[0] & pixel)))
+				hidden |= row_bit;
+		} else if (foot_phase < 7u && (mask[1] & pixel)) {
+			hidden |= row_bit;
+		}
+		row_bit <<= 1;
+	}
+	return hidden;
+}
