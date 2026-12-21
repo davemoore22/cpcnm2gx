@@ -25,9 +25,7 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 	const u8 *map = ASSETS->cave_map[world_y >> 4];
 	u8 row_offset = (world_y & 15u) << 3;
 
-	/* Stop each bulk copy at a block or VRAM plane boundary. Preserve
-	 * the hidden word on aligned diagonal scrolls, as before.
-	 */
+	/* Stop each bulk copy at a block or VRAM plane boundary. */
 	while (remaining) {
 		u8 phase = byte_x & 7u;
 		u8 count = CAVE_BLOCK_BYTES - phase;
@@ -84,6 +82,121 @@ void floor_draw_column(u16 world_y, u8 world_word) {
 	}
 
 	enemy_overlay_column(world_y - VIDEO_PLAYFIELD_HEIGHT, world_word);
+}
+
+/* One batch stays in the same CRTC character row, dictionary block
+ * and 2 KiB raster-plane interval. Select width once; the hot loop has
+ * no address calculation, clipping, or per-byte branch. */
+static void floor_composite_run(u8 *dst, const u8 *src,
+		const u8 *mask, u8 width, u8 rows) {
+
+	switch (width) {
+	case 1:
+		for (;;) {
+			dst[0] = (src[0] & mask[0]) | mask[1];
+			if (!--rows)
+				break;
+			dst += 0x800u;
+			src += CAVE_BLOCK_BYTES;
+			mask += 10u;
+		}
+		break;
+	case 2:
+		for (;;) {
+			dst[0] = (src[0] & mask[0]) | mask[1];
+			dst[1] = (src[1] & mask[2]) | mask[3];
+			if (!--rows)
+				break;
+			dst += 0x800u;
+			src += CAVE_BLOCK_BYTES;
+			mask += 10u;
+		}
+		break;
+	case 3:
+		for (;;) {
+			dst[0] = (src[0] & mask[0]) | mask[1];
+			dst[1] = (src[1] & mask[2]) | mask[3];
+			dst[2] = (src[2] & mask[4]) | mask[5];
+			if (!--rows)
+				break;
+			dst += 0x800u;
+			src += CAVE_BLOCK_BYTES;
+			mask += 10u;
+		}
+		break;
+	case 4:
+		for (;;) {
+			dst[0] = (src[0] & mask[0]) | mask[1];
+			dst[1] = (src[1] & mask[2]) | mask[3];
+			dst[2] = (src[2] & mask[4]) | mask[5];
+			dst[3] = (src[3] & mask[6]) | mask[7];
+			if (!--rows)
+				break;
+			dst += 0x800u;
+			src += CAVE_BLOCK_BYTES;
+			mask += 10u;
+		}
+		break;
+	case 5:
+		for (;;) {
+			dst[0] = (src[0] & mask[0]) | mask[1];
+			dst[1] = (src[1] & mask[2]) | mask[3];
+			dst[2] = (src[2] & mask[4]) | mask[5];
+			dst[3] = (src[3] & mask[6]) | mask[7];
+			dst[4] = (src[4] & mask[8]) | mask[9];
+			if (!--rows)
+				break;
+			dst += 0x800u;
+			src += CAVE_BLOCK_BYTES;
+			mask += 10u;
+		}
+		break;
+	}
+}
+
+void floor_composite_strip(u16 y, u8 first, u8 width, u8 rows, const u8 *mask) {
+
+	/* Work in raster groups. A cave block spans two groups. Split
+	 * horizontally only at a cave block or ring boundary, once per
+	 * batch, instead of looking up the background for every row. */
+	while (rows) {
+		u8 raster = y & 7u;
+		u8 count = 8u - raster;
+		u8 remaining = width;
+		u8 byte_x = first;
+		u16 offset = ((y >> 3) * VIDEO_SCROLL_BYTES + first) & FLOOR_SLICE_MASK;
+		u8 *plane = (u8 *)VIDEO_VRAM_BASE + ((u16)raster << 11);
+		const u8 *map = ASSETS->cave_map[y >> 4];
+		u8 row_offset = (y & 15u) << 3;
+		const u8 *pairs = mask;
+
+		if (count > rows)
+			count = rows;
+
+		while (remaining) {
+			u8 phase = byte_x & 7u;
+			u8 run = CAVE_BLOCK_BYTES - phase;
+			u16 available = (FLOOR_SLICE_MASK + 1u) - offset;
+			const u8 *src = ASSETS->cave_blocks[map[byte_x >> 3]] + row_offset + phase;
+
+			if (run > remaining)
+				run = remaining;
+			if ((u16)run > available)
+				run = (u8)available;
+
+			floor_composite_run(plane + offset, src, pairs, run, count);
+			remaining -= run;
+			byte_x += run;
+			offset = (offset + run) & FLOOR_SLICE_MASK;
+			pairs += run << 1;
+		}
+
+		rows -= count;
+		if (!rows)
+			break;
+		y += count;
+		mask += (u16)count * 10u;
+	}
 }
 
 void floor_init(void) {

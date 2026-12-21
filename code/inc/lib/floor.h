@@ -9,6 +9,12 @@
 /* Draw the initially visible 160 scanlines into the playfield ring. */
 void floor_init(void);
 
+/* Composite a clipped dirty strip directly from the cave dictionary.
+ * Width is 1..5 bytes, masks are (keep,data) pairs, row stride 10 bytes.
+ * The caller supplies the resident intersection and the matching mask
+ * pointer. Every destination byte is written exactly once. */
+void floor_composite_strip(u16 y, u8 first, u8 width, u8 rows, const u8 *mask);
+
 /* Draw 39 words of a world line at the given absolute horizontal word
  * coordinate. At fine X=0 the first word is hidden; skip it if it would
  * overlap the old viewport while moving diagonally.

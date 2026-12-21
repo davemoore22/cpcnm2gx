@@ -6,6 +6,7 @@
 #include "lib/profile.h"
 #include "lib/scroll.h"
 #include "lib/player.h"
+#include "lib/enemy.h"
 #include "lib/assets.h"
 
 void game_start(void) {
@@ -14,6 +15,7 @@ void game_start(void) {
 	 * Relocate it before separator_init or ASIC page connection.
 	 */
 	assets_init();
+	enemy_init();
 
 	if (!video_init()) {
 
@@ -41,10 +43,14 @@ void game_start(void) {
 		profile_frame_begin(frame);
 #endif
 
-		/* Upload changed sprite halves early, before expensive edge work. */
-		u8 movement = scroll_poll_input();
+		/* Update the software sprite immediately after the frame is
+		 * published, before keyboard, occlusion or edge work. This
+		 * gives it the longest possible lead over the display beam. */
 		u16 camera_x, camera_y;
 		scroll_get_camera(&camera_x, &camera_y);
+		enemy_tick(camera_x, camera_y);
+
+		u8 movement = scroll_poll_input();
 		u8 camera_movement = player_step(movement, camera_x, camera_y);
 		scroll_prepare(camera_movement);
 
