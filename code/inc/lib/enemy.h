@@ -13,5 +13,5 @@ void enemy_init(void);
 void enemy_present(u16 camera_x, u16 camera_y);
 
 /* Prepare the next pursuit steps towards assigned offsets around the player.
- * Alternates four actors per tick; does not touch the ASIC. */
+ * Alternates four actors per tick; prepares occlusion but does not touch the ASIC. */
 void enemy_step(u16 target_x, u16 target_y);

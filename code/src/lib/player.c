@@ -34,55 +34,6 @@ static u16 g_world_x, g_world_y;
 static u16 g_sprite_x, g_sprite_y;
 static const u8 g_clear_row[16] = {0};
 
-/* Four pair-keep values per mask nibble; two table lookups mask
- * a complete row. No scratch buffer or eight per-pair branches.
- */
-static const u8 g_keep_pair[16][4] = {
-	{0xFFu, 0xFFu, 0xFFu, 0xFFu},
-	{0x00u, 0xFFu, 0xFFu, 0xFFu},
-	{0xFFu, 0x00u, 0xFFu, 0xFFu},
-	{0x00u, 0x00u, 0xFFu, 0xFFu},
-	{0xFFu, 0xFFu, 0x00u, 0xFFu},
-	{0x00u, 0xFFu, 0x00u, 0xFFu},
-	{0xFFu, 0x00u, 0x00u, 0xFFu},
-	{0x00u, 0x00u, 0x00u, 0xFFu},
-	{0xFFu, 0xFFu, 0xFFu, 0x00u},
-	{0x00u, 0xFFu, 0xFFu, 0x00u},
-	{0xFFu, 0x00u, 0xFFu, 0x00u},
-	{0x00u, 0x00u, 0xFFu, 0x00u},
-	{0xFFu, 0xFFu, 0x00u, 0x00u},
-	{0x00u, 0xFFu, 0x00u, 0x00u},
-	{0xFFu, 0x00u, 0x00u, 0x00u},
-	{0x00u, 0x00u, 0x00u, 0x00u},
-};
-
-static void player_masked_row(volatile u8 *dst, const u8 *src, u8 mask) {
-
-	const u8 *lo = g_keep_pair[mask & 15u];
-	const u8 *hi = g_keep_pair[mask >> 4];
-
-	/* Unrolled byte writes; each pair uses the same keep value.
-	 * Destination is the actual mapped ASIC sprite pattern RAM.
-	 */
-	dst[0] = src[0] & lo[0];
-	dst[1] = src[1] & lo[0];
-	dst[2] = src[2] & lo[1];
-	dst[3] = src[3] & lo[1];
-	dst[4] = src[4] & lo[2];
-	dst[5] = src[5] & lo[2];
-	dst[6] = src[6] & lo[3];
-	dst[7] = src[7] & lo[3];
-	dst[8] = src[8] & hi[0];
-	dst[9] = src[9] & hi[0];
-	dst[10] = src[10] & hi[1];
-	dst[11] = src[11] & hi[1];
-	dst[12] = src[12] & hi[2];
-	dst[13] = src[13] & hi[2];
-	dst[14] = src[14] & hi[3];
-	dst[15] = src[15] & hi[3];
-}
-
-
 static void player_set_head(u8 facing) {
 
 	cpct_memcpy((void *)ASIC_SPRITE_PATTERN, ASSETS->player_heads[facing], PLAYER_HALF_BYTES);
@@ -123,7 +74,7 @@ static void player_set_body(u8 body, const u8 *hidden) {
 				volatile u8 *dst = ASIC_SPRITE_PATTERN + PLAYER_HALF_BYTES + offset;
 
 				if (mask && mask != 0xFFu) {
-					player_masked_row(dst, src, mask);
+					hardware_mask_sprite_row(dst, src, mask);
 				} else {
 					cpct_memcpy((void *)dst, mask ? g_clear_row : src, 16u);
 				}

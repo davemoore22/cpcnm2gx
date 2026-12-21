@@ -4,6 +4,7 @@
 #include "lib/collision.h"
 #include "lib/scroll.h"
 #include "lib/assets.h"
+#include "lib/floor.h"
 
 /* Surrounding test. Slots 1..8 are enemies, slot 0 is the
  * player. Slots 9..15 remain available for projectiles/effects. */
@@ -25,6 +26,7 @@ typedef struct {
 typedef struct {
 	u16 world_x, world_y, screen_x;
 	u8 screen_y, facing, visible, displayed_facing;
+	u8 mask[8], displayed_mask[8], dirty_rows;
 } enemy_state_t;
 
 /* The original eight diagnostic positions, now expressed as world feet.
@@ -54,6 +56,7 @@ static const enemy_attack_slot_t g_attack_slots[ENEMY_COUNT] = {
 
 static enemy_state_t g_enemies[ENEMY_COUNT];
 static u8 g_move_phase;
+static u8 g_opaque_pairs[8];
 
 /* Same screen-space facing order as the player: N, NE, E, SE,
  * S, SW, W, NW. Indexed by the accepted collision movement mask. */
@@ -61,6 +64,52 @@ static const u8 g_facing_by_movement[16] = {
 	4, 6, 2, 4, 0, 7, 1, 0,
 	4, 5, 3, 4, 4, 6, 2, 4
 };
+
+/* Prepare visibility for the new world position, outside the
+ * display-sensitive sprite presentation phase. Camera motion alone
+ * never changes the world-space occlusion mask. */
+static void enemy_prepare_body(enemy_state_t *e) {
+
+	floor_lower_occlusion(e->world_x - ENEMY_FEET_X,
+		e->world_y - 7u, e->mask);
+
+	u8 dirty = 0;
+	u8 bit = 1;
+	for (u8 row = 0; row < 8u; ++row) {
+		/* Changes to already-transparent pairs need no upload. */
+		e->mask[row] &= g_opaque_pairs[row];
+		if (e->mask[row] != e->displayed_mask[row])
+			dirty |= bit;
+		bit <<= 1;
+	}
+	e->dirty_rows = dirty;
+}
+
+static void enemy_present_body(enemy_state_t *e, volatile u8 *dst) {
+
+	u8 dirty = e->dirty_rows;
+	const u8 *src = ASSETS->enemy_body;
+	u8 row = 0;
+
+	/* Only called for a visible slot with one or more dirty rows.
+	 * Always restore from the original body, never from masked ASIC RAM. */
+	do {
+		if (dirty & 1u) {
+			u8 mask = e->mask[row];
+			if (mask)
+				hardware_mask_sprite_row(dst, src, mask);
+			else
+				cpct_memcpy((void *)dst, src, 16u);
+			e->displayed_mask[row] = mask;
+		}
+		++row;
+		src += 16u;
+		dst += 16u;
+		dirty >>= 1;
+	} while (dirty);
+
+	e->dirty_rows = 0;
+}
 
 /* Present prepared world feet against the same committed camera. */
 void enemy_present(u16 camera_x, u16 camera_y) {
@@ -102,6 +151,10 @@ void enemy_present(u16 camera_x, u16 camera_y) {
 				e->displayed_facing = e->facing;
 			}
 
+			if (e->dirty_rows)
+				enemy_present_body(e, ASIC_SPRITE_PATTERN +
+					((u16)(ENEMY_SLOT_FIRST + i) << 8) + ASSET_ENEMY_HALF_BYTES);
+
 			if (!e->visible) {
 				attr[ASIC_SPRITE_MAG_OFFSET] = ENEMY_MAG;
 				e->visible = 1;
@@ -123,8 +176,23 @@ void enemy_init(void) {
 	ASIC_SPRITE_PALETTE[5] = cpctm_asicColor(6, 4, 3);
 	ASIC_SPRITE_PALETTE[6] = cpctm_asicColor(15, 12, 7);
 
-	/* Each slot gets its initial facing and the shared lower body.
-	 * Subsequent turns only change the first 128 bytes. */
+	/* Derive non-transparent pairs once from the actual artwork.
+	 * This remains correct when replacement art is supplied. */
+	const u8 *src = ASSETS->enemy_body;
+	for (u8 row = 0; row < 8u; ++row) {
+		u8 pairs = 0;
+		u8 bit = 1;
+		for (u8 pair = 0; pair < 8u; ++pair) {
+			if (src[0] || src[1])
+				pairs |= bit;
+			src += 2u;
+			bit <<= 1;
+		}
+		g_opaque_pairs[row] = pairs;
+	}
+
+	/* Install complete initial patterns with slots disabled.
+	 * Prepare initial occlusion before making any slot visible. */
 	for (u8 i = 0; i < ENEMY_COUNT; ++i) {
 		u8 slot = ENEMY_SLOT_FIRST + i;
 		volatile u8 *attr = ASIC_SPRITE_ATTR + slot * ASIC_SPRITE_ATTR_STRIDE;
@@ -143,6 +211,9 @@ void enemy_init(void) {
 		g_enemies[i].screen_x = 0xFFFFu;
 		g_enemies[i].screen_y = 0xFFu;
 		g_enemies[i].visible = 0;
+		for (u8 row = 0; row < 8u; ++row)
+			g_enemies[i].displayed_mask[row] = 0;
+		enemy_prepare_body(&g_enemies[i]);
 	}
 
 	g_move_phase = 0;
@@ -196,6 +267,8 @@ void enemy_step(u16 target_x, u16 target_y) {
 			e->world_y -= SCROLL_STEP;
 		else if (movement & SCROLL_DOWN)
 			e->world_y += SCROLL_STEP;
+
+		enemy_prepare_body(e);
 	}
 
 	g_move_phase ^= 1u;

@@ -40,3 +40,7 @@ void hardware_init(void);
 /* Unlock, map and reset the ASIC after initial screen setup.
  * The ASIC remains mapped (0x4000-0x7FFF). */
 void hardware_asic_init(void);
+
+/* Copy one 16-pixel sprite row, clearing the pairs selected by mask.
+ * Bit 0 selects the leftmost pair. Source and destination are distinct. */
+void hardware_mask_sprite_row(volatile u8 *dst, const u8 *src, u8 mask);
