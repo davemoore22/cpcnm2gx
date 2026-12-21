@@ -20,8 +20,9 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first);
  */
 void floor_draw_column(u16 world_y, u8 world_word);
 
-/* Test lower eight sprite rows at a single screen-space world X.
- * Bit 0 corresponds to lower_y, bit 7 to the feet at lower_y+7.
- * A set bit means visible foreground rock is nearer than the feet.
+/* Lower eight sprite rows across its full 16-pixel width.
+ * world_x is the left edge (even); lower_y+7 is the feet's depth.
+ * Each row mask uses bit 0 for the leftmost two pixels, bit 7 for
+ * the rightmost pair. A set bit requests transparent sprite pixels.
  */
-u8 floor_lower_occlusion(u16 world_x, u16 lower_y);
+void floor_lower_occlusion(u16 world_x, u16 lower_y, u8 *rows);

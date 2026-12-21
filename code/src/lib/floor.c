@@ -87,34 +87,78 @@ void floor_init(void) {
 		floor_draw_span(y, 0, 0);
 }
 
-u8 floor_lower_occlusion(u16 world_x, u16 lower_y) {
+/* Expand four/five terrain samples to pixel-pair masks. Separate
+ * phase tables avoid per-row 16-bit shifts in the hot path.
+ */
+static const u8 g_expand_mask[2][32] = {
+	{
+		0x00u, 0x03u, 0x0Cu, 0x0Fu, 0x30u, 0x33u, 0x3Cu, 0x3Fu,
+		0xC0u, 0xC3u, 0xCCu, 0xCFu, 0xF0u, 0xF3u, 0xFCu, 0xFFu,
+		0x00u, 0x03u, 0x0Cu, 0x0Fu, 0x30u, 0x33u, 0x3Cu, 0x3Fu,
+		0xC0u, 0xC3u, 0xCCu, 0xCFu, 0xF0u, 0xF3u, 0xFCu, 0xFFu,
+	},
+	{
+		0x00u, 0x01u, 0x06u, 0x07u, 0x18u, 0x19u, 0x1Eu, 0x1Fu,
+		0x60u, 0x61u, 0x66u, 0x67u, 0x78u, 0x79u, 0x7Eu, 0x7Fu,
+		0x80u, 0x81u, 0x86u, 0x87u, 0x98u, 0x99u, 0x9Eu, 0x9Fu,
+		0xE0u, 0xE1u, 0xE6u, 0xE7u, 0xF8u, 0xF9u, 0xFEu, 0xFFu,
+	},
+};
 
-	/* Sample at the centre of each four-pixel group (stage 3 is
-	 * deliberately a whole-row approximation, not diagonal clipping).
-	 */
-	u8 col = world_x >> 5;
-	u8 pixel = 1u << ((world_x >> 2) & 7u);
-	u16 foot_y = lower_y + 7u;
-	u8 foot_band = foot_y >> 3;
-	u8 foot_phase = foot_y & 7u;
-	u8 hidden = 0;
-	u8 row_bit = 1;
+/* A batch never crosses an eight-line depth band (and therefore
+ * never crosses a 16-line graphics block). Resolve block addresses
+ * once, then advance source pointers two bytes per scanline.
+ */
+static void floor_mask_band(u16 y, u8 col, u8 count, u8 shift,
+		u8 crosses_block, u8 include_same, const u8 *expand, u8 *rows) {
 
-	for (u8 row = 0; row < 8u; ++row) {
-		u16 y = lower_y + row;
-		u8 block = ASSETS->cave_map[y >> 4][col];
-		const u8 *mask = ASSETS->cave_occlusion[block] + ((y & 15u) << 1);
+	const u8 *map = ASSETS->cave_map[y >> 4] + col;
+	u8 offset = (y & 15u) << 1;
+	const u8 *left = ASSETS->cave_occlusion[map[0]] + offset;
 
-		/* A wall's ground centre is at band*8+7. Same-depth ties
-		 * favour the player. Prior bands cannot be in front of feet.
-		 */
-		if ((y >> 3) == foot_band) {
-			if ((mask[1] & pixel) || (foot_phase < 7u && (mask[0] & pixel)))
-				hidden |= row_bit;
-		} else if (foot_phase < 7u && (mask[1] & pixel)) {
-			hidden |= row_bit;
-		}
-		row_bit <<= 1;
+	if (crosses_block) {
+		const u8 *right = ASSETS->cave_occlusion[map[1]] + offset;
+		u8 right_shift = 8u - shift;
+
+		do {
+			u8 a = left[1];
+			u8 b = right[1];
+			if (include_same) {
+				a |= left[0];
+				b |= right[0];
+			}
+			u8 samples = (a >> shift) | (b << right_shift);
+			*rows++ = expand[samples & 31u];
+			left += 2;
+			right += 2;
+		} while (--count);
+	} else {
+		do {
+			u8 a = left[1];
+			if (include_same)
+				a |= left[0];
+			*rows++ = expand[(a >> shift) & 31u];
+			left += 2;
+		} while (--count);
 	}
-	return hidden;
+}
+
+void floor_lower_occlusion(u16 world_x, u16 lower_y, u8 *rows) {
+
+	u8 col = world_x >> 5;
+	u8 shift = (world_x >> 2) & 7u;
+	u8 phase = (world_x & 2u) >> 1;
+	u8 crosses_block = shift + 4u + phase > 8u;
+	u8 first_count = 8u - (lower_y & 7u);
+	const u8 *expand = g_expand_mask[phase];
+
+	/* If the feet end on raster 7, only next-band rock can
+	 * occlude. Otherwise the first band uses next-band rock,
+	 * the second uses next-band OR same-band rock.
+	 */
+	floor_mask_band(lower_y, col, first_count, shift, crosses_block,
+		0, expand, rows);
+	if (first_count != 8u)
+		floor_mask_band(lower_y + first_count, col, 8u - first_count,
+			shift, crosses_block, 1, expand, rows + first_count);
 }
