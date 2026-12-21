@@ -45,11 +45,11 @@ void game_start(void) {
 		cpct_asicSetBorder(cpctm_asicColor(15, 0, 15));
 #endif
 
-		/* Present the hardware enemy against the committed camera
+		/* Present the hardware enemies against the committed camera
 		 * early, before keyboard, occlusion or hidden edge work. */
 		u16 camera_x, camera_y;
 		scroll_get_camera(&camera_x, &camera_y);
-		enemy_tick(camera_x, camera_y);
+		enemy_present(camera_x, camera_y);
 
 #if NM2GX_PROFILE == 2
 		cpct_asicSetBorder(cpctm_asicColor(0, 15, 15));
@@ -61,6 +61,15 @@ void game_start(void) {
 		cpct_asicSetBorder(cpctm_asicColor(0, 15, 0));
 #endif
 		scroll_prepare(camera_movement);
+
+		/* Prepare AI only after publishing the camera movement.
+		 * Presentation on the next tick uses the same committed camera. */
+#if NM2GX_PROFILE == 2
+		cpct_asicSetBorder(cpctm_asicColor(0, 0, 15));
+#endif
+		u16 target_x, target_y;
+		player_get_position(&target_x, &target_y);
+		enemy_step(target_x, target_y);
 
 #if NM2GX_PROFILE == 1
 		profile_frame_end(frame);

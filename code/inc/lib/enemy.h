@@ -5,10 +5,13 @@
 #define ENEMY_COUNT 8u
 #define ENEMY_SLOT_FIRST 1u
 
-/* Initialise eight diagnostic hardware enemies AFTER the ASIC is mapped.
+/* Initialise eight hardware enemies AFTER the ASIC is mapped.
  * Each slot gets its initial head and body; the palette inks are shared. */
 void enemy_init(void);
 
-/* Present the current world positions against the committed camera,
- * then prepare the next two-pixel patrol steps. */
-void enemy_tick(u16 camera_x, u16 camera_y);
+/* Present prepared world positions against the committed camera. */
+void enemy_present(u16 camera_x, u16 camera_y);
+
+/* Prepare the next pursuit steps towards the player's world feet.
+ * Alternates four actors per tick; does not touch the ASIC. */
+void enemy_step(u16 target_x, u16 target_y);

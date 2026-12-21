@@ -1,11 +1,16 @@
 #include "lib/enemy.h"
 #include "lib/hardware.h"
 #include "lib/video.h"
+#include "lib/collision.h"
+#include "lib/scroll.h"
 
-/* Hardware stress test. Slots 1..8 are enemies, slot 0 is the
+/* Pursuit test. Slots 1..8 are enemies, slot 0 is the
  * player. Slots 9..15 remain available for projectiles/effects. */
 #define ENEMY_SIZE 16u
-#define ENEMY_STEP 2u
+#define ENEMY_STOP_X 8u
+#define ENEMY_STOP_Y 6u
+#define ENEMY_FEET_X 8u
+#define ENEMY_FEET_Y 15u
 #define ENEMY_MAG 0x09u
 
 #if ENEMY_SLOT_FIRST + ENEMY_COUNT > ASIC_SPRITE_COUNT
@@ -13,30 +18,26 @@
 #endif
 
 typedef struct {
-	u16 min_x, max_x, start_x;
-	u8 y, start_left;
-} enemy_patrol_t;
+	u16 x, y;
+	u8 left;
+} enemy_spawn_t;
 
 typedef struct {
-	u16 world_x, screen_x;
+	u16 world_x, world_y, screen_x;
 	u8 screen_y, left, visible, displayed_left;
 } enemy_state_t;
 
-/* Eight independent horizontal patrols in clear floor, arranged
- * in four lanes. Each lane's two patrols stay at least one sprite
- * width apart. All eight are visible in the initial viewport. */
-static const enemy_patrol_t g_patrols[ENEMY_COUNT] = {
-	{184, 248, 184,  88, 0},
-	{264, 290, 280,  88, 1},
-	{190, 204, 198,  64, 0},
-	{224, 242, 240,  64, 1},
-	{144, 190, 160, 112, 1},
-	{220, 280, 264, 112, 0},
-	{192, 222, 200, 136, 1},
-	{256, 290, 282, 136, 0},
+/* The original eight diagnostic positions, now expressed as world feet.
+ * All eight positions are walkable in the current cave. */
+static const enemy_spawn_t g_spawns[ENEMY_COUNT] = {
+	{192, 103, 0}, {288, 103, 1},
+	{206,  79, 0}, {248,  79, 1},
+	{168, 127, 1}, {272, 127, 0},
+	{208, 151, 1}, {290, 151, 0},
 };
 
 static enemy_state_t g_enemies[ENEMY_COUNT];
+static u8 g_move_phase;
 
 /* The shared sprite palette uses indices 1-4 for the player.
  * Enemy indices 5-7 are opaque outline, shade and gold highlight.
@@ -75,35 +76,26 @@ static const u8 g_enemy_body[8][ENEMY_SIZE] = {
 	{0, 0, 0, 5, 5, 5, 5, 0, 0, 5, 5, 5, 5, 0, 0, 0},
 };
 
-/* Present all slots against the same committed camera. Compute the
- * permitted top-left bounds once, not separately for each enemy. */
-static void enemy_update_all(u16 camera_x, u16 camera_y, u8 advance) {
+/* Present prepared world feet against the same committed camera. */
+void enemy_present(u16 camera_x, u16 camera_y) {
 
-	u16 left = camera_x + VIDEO_PLAYFIELD_X;
+	u16 left = camera_x + VIDEO_PLAYFIELD_X + ENEMY_FEET_X;
 	u16 right = left + VIDEO_PLAYFIELD_WIDTH - ENEMY_SIZE;
-	u16 bottom = camera_y + VIDEO_PLAYFIELD_HEIGHT - ENEMY_SIZE;
+	u16 top = camera_y + ENEMY_FEET_Y;
+	u16 bottom = top + VIDEO_PLAYFIELD_HEIGHT - ENEMY_SIZE;
 
 	enemy_state_t *e = g_enemies;
-	const enemy_patrol_t *p = g_patrols;
 	volatile u8 *attr = ASIC_SPRITE_ATTR + ENEMY_SLOT_FIRST * ASIC_SPRITE_ATTR_STRIDE;
 
 	for (u8 i = 0; i < ENEMY_COUNT; ++i) {
 
-		/* At the endpoint, face the direction of the next step. */
-		if (advance) {
-			if (e->world_x == p->max_x)
-				e->left = 1;
-			else if (e->world_x == p->min_x)
-				e->left = 0;
-		}
-
 		/* For now, disable partially visible sprites rather than
 		 * allow hardware graphics to overlap the guards or HUD. */
 		if (e->world_x >= left && e->world_x <= right &&
-			p->y >= camera_y && p->y <= bottom) {
+			e->world_y >= top && e->world_y <= bottom) {
 
-			u16 x = (e->world_x - camera_x) * 2u;
-			u8 y = (u8)(VIDEO_PLAYFIELD_Y + p->y - camera_y);
+			u16 x = (e->world_x - camera_x - ENEMY_FEET_X) * 2u;
+			u8 y = (u8)(VIDEO_PLAYFIELD_Y + e->world_y - camera_y - ENEMY_FEET_Y);
 
 			if (x != e->screen_x) {
 				attr[0] = (u8)x;
@@ -133,17 +125,7 @@ static void enemy_update_all(u16 camera_x, u16 camera_y, u8 advance) {
 			e->visible = 0;
 		}
 
-		/* Advance all patrols, even if they are off-screen.
-		 * No AI or collision checks. */
-		if (advance) {
-			if (e->left)
-				e->world_x -= ENEMY_STEP;
-			else
-				e->world_x += ENEMY_STEP;
-		}
-
 		++e;
-		++p;
 		attr += ASIC_SPRITE_ATTR_STRIDE;
 	}
 }
@@ -164,24 +146,61 @@ void enemy_init(void) {
 		attr[ASIC_SPRITE_MAG_OFFSET] = 0;
 		attr[3] = 0; /* all displayed Y coordinates fit in a byte */
 		cpct_memcpy((void *)(ASIC_SPRITE_PATTERN + ((u16)slot << 8)),
-			g_enemy_heads[g_patrols[i].start_left], sizeof(g_enemy_heads[0]));
+			g_enemy_heads[g_spawns[i].left], sizeof(g_enemy_heads[0]));
 		cpct_memcpy((void *)(ASIC_SPRITE_PATTERN + ((u16)slot << 8) + 128u),
 			g_enemy_body, sizeof(g_enemy_body));
 
-		g_enemies[i].world_x = g_patrols[i].start_x;
-		g_enemies[i].left = g_patrols[i].start_left;
-		g_enemies[i].displayed_left = g_patrols[i].start_left;
+		g_enemies[i].world_x = g_spawns[i].x;
+		g_enemies[i].world_y = g_spawns[i].y;
+		g_enemies[i].left = g_spawns[i].left;
+		g_enemies[i].displayed_left = g_spawns[i].left;
 		g_enemies[i].screen_x = 0xFFFFu;
 		g_enemies[i].screen_y = 0xFFu;
 		g_enemies[i].visible = 0;
 	}
 
-	enemy_update_all(0, 0, 0);
+	g_move_phase = 0;
+	enemy_present(0, 0);
 }
 
-void enemy_tick(u16 camera_x, u16 camera_y) {
+void enemy_step(u16 target_x, u16 target_y) {
 
-	/* Present the previous prepared world steps against the camera
-	 * just committed by the raster scheduler, then prepare the next. */
-	enemy_update_all(camera_x, camera_y, 1);
+	/* Four alternating slots per 25 Hz tick: each moves two pixels
+	 * every other tick, i.e. half the player's speed per axis.
+	 * No hardware writes here; present at the next game boundary. */
+	for (u8 i = g_move_phase; i < ENEMY_COUNT; i += 2u) {
+		enemy_state_t *e = &g_enemies[i];
+		u8 request = 0;
+
+		/* A small per-axis dead zone avoids overshooting the player. */
+		if (e->world_x > target_x + ENEMY_STOP_X)
+			request = SCROLL_LEFT;
+		else if (target_x > e->world_x + ENEMY_STOP_X)
+			request = SCROLL_RIGHT;
+		if (e->world_y > target_y + ENEMY_STOP_Y)
+			request |= SCROLL_UP;
+		else if (target_y > e->world_y + ENEMY_STOP_Y)
+			request |= SCROLL_DOWN;
+
+		if (!request)
+			continue;
+
+		u8 movement = collision_resolve(request, e->world_x, e->world_y);
+
+		if (movement & SCROLL_LEFT) {
+			e->world_x -= SCROLL_STEP;
+			e->left = 1;
+		} else if (movement & SCROLL_RIGHT) {
+			e->world_x += SCROLL_STEP;
+			e->left = 0;
+		}
+
+		if (movement & SCROLL_UP)
+			e->world_y -= SCROLL_STEP;
+		else if (movement & SCROLL_DOWN)
+			e->world_y += SCROLL_STEP;
+		/* Vertical-only movement retains the previous horizontal face. */
+	}
+
+	g_move_phase ^= 1u;
 }
