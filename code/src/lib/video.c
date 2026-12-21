@@ -14,7 +14,8 @@
 #define COLOUR_HUD cpctm_asicColor(5, 4, 6)
 #define COLOUR_SHADOW cpctm_asicColor(3, 4, 5)
 #define COLOUR_METAL cpctm_asicColor(7, 7, 8)
-#define COLOUR_HIGHLIGHT cpctm_asicColor(14, 12, 8)
+#define COLOUR_HUD_LABEL cpctm_asicColor(14, 12, 8)
+#define COLOUR_HUD_VALUE cpctm_asicColor(11, 12, 15)
 #define COLOUR_SEPARATOR cpctm_asicColor(0, 0, 0)
 
 /* 312-line frame, with VSYNC starting at physical line 240:
@@ -166,24 +167,33 @@ static void raster_linear_finish(void) {
 
 static void raster_linear_hud(void) {
 
-	/* Keep the tested R9 transition and disable normal PRI matches
-	 * during the linear HUD (raster 7 cannot match while R9 is zero).
+	/* Keep the tested R9 transition. With R9=0, only PRIs whose
+	 * low three bits are zero can match. Arm the inter-row change.
 	 */
 	cpct_setCRTCReg(9, 0);
-	ASIC_PRI = 0xFFu;
+	ASIC_PRI = VIDEO_HUD_VALUE_PRI;
 	/* Do this AFTER the timing-critical R9 write. The first text row
 	 * starts two scanlines into the linear HUD.
 	 */
-	ASIC_PEN3 = COLOUR_HIGHLIGHT;
+	ASIC_PEN3 = COLOUR_HUD_LABEL;
 
-	/* Return immediately. DMA2 supplies the scheduler's final IRQ. */
+	/* Start the unchanged DMA2 timer for the final IRQ. */
 	hud_dma_start();
+}
+
+static void raster_hud_values(void) {
+
+	/* The scheduler has armed PRI 255, which cannot match with R9=0.
+	 * Only the text ink changes; DMA2 continues running.
+	 */
+	ASIC_PEN3 = COLOUR_HUD_VALUE;
 }
 
 /* Events are listed in ascending PRI order; 255 is the DMA sentinel. */
 static const raster_event_t g_video_rasters[] = {
 	{RASTER_TOP_END, raster_playfield}, {RASTER_HUD, raster_hud},
 	{VIDEO_HUD_SWITCH_PRI, raster_linear_hud},
+	{VIDEO_HUD_VALUE_PRI, raster_hud_values},
 	/* PRI 255 is a sentinel here, not a physical scanline.
 	 * Only DMA2 can interrupt in this phase with R9=0.
 	 * Frame publication remains after the final restoration callback. */

@@ -54,11 +54,19 @@
 
 /* Tested R9 switch and DMA2 one-shot timing (HSYNC ticks). */
 #define VIDEO_HUD_SWITCH_PRI 173u
+/* R9=0: C4 advances each scanline. PRI encodes C4=31, C9=0,
+ * expected around physical line 185, in the inter-row text gap.
+ */
+#define VIDEO_HUD_VALUE_PRI 248u
 #define VIDEO_HUD_DMA_PAUSE 50u
 #define VIDEO_HUD_DMA_PROGRAM (VIDEO_HUD_BASE + VIDEO_HUD_SIZE)
 
 #if VIDEO_HUD_SWITCH_PRI <= VIDEO_FRAME_BOTTOM_Y || VIDEO_HUD_SWITCH_PRI >= VIDEO_SCREEN_HEIGHT
 #error Invalid HUD R9 switch PRI.
+#endif
+
+#if VIDEO_HUD_VALUE_PRI <= VIDEO_HUD_SWITCH_PRI || VIDEO_HUD_VALUE_PRI > 248u || (VIDEO_HUD_VALUE_PRI & 7u)
+#error Invalid linear HUD value PRI.
 #endif
 
 #if (VIDEO_HUD_DMA_PROGRAM & 1u) || VIDEO_HUD_SIZE + 4u > 0x800u
