@@ -6,6 +6,7 @@
 #include "lib/profile.h"
 #include "lib/scroll.h"
 #include "lib/player.h"
+#include "lib/collision.h"
 #include "lib/assets.h"
 
 void game_start(void) {
@@ -45,6 +46,8 @@ void game_start(void) {
 		u8 movement = scroll_poll_input();
 		u16 camera_x, camera_y;
 		scroll_get_camera(&camera_x, &camera_y);
+		movement = collision_resolve(movement,
+			camera_x + PLAYER_FEET_X, camera_y + PLAYER_FEET_Y);
 		player_update(movement, camera_x, camera_y);
 		scroll_prepare(movement);
 

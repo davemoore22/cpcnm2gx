@@ -24,4 +24,5 @@ void assets_init(void) {
 	cpct_memcpy(ASSETS->cave_occlusion, g_cave_occlusion, sizeof(g_cave_occlusion));
 	cpct_memcpy(ASSETS->player_heads, g_player_heads, sizeof(g_player_heads));
 	cpct_memcpy(ASSETS->player_bodies, g_player_bodies, sizeof(g_player_bodies));
+	cpct_memcpy(ASSETS->cave_walkable, g_cave_walkable, sizeof(g_cave_walkable));
 }

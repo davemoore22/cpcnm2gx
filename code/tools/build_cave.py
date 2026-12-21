@@ -16,7 +16,7 @@ ROOMS = [(2, 4, 9, 11), (10, 10, 20, 18), (22, 19, 30, 27),
 TUNNELS = [(7, 8, 12, 11), (12, 16, 14, 24), (16, 14, 24, 22),
            (18, 12, 22, 10), (14, 25, 23, 25)]
 
-def build(source):
+def logical_grid():
     grid = [[False]*32 for _ in range(32)]
     def carve(x0, y0, x1, y1):
         for y in range(y0, y1+1):
@@ -40,6 +40,10 @@ def build(source):
         reached.add((x,y))
         stack.extend(((x-1,y),(x+1,y),(x,y-1),(x,y+1)))
     assert reached == floor, "Disconnected cave"
+    return grid
+
+def build(source):
+    grid = logical_grid()
     # Dark floor, mid-tone rock tops; black outlines. Bright pen 2 unused.
     colors = {(0,0,0):3, (135,93,88):0, (173,106,69):0,
               (110,66,80):1, (71,46,62):1}
@@ -133,6 +137,13 @@ def main():
         f.write('static const u8 g_cave_occlusion[CAVE_BLOCK_COUNT][32] = {\n')
         for mask in masks:
             f.write('\t{'+', '.join(f'0x{n:02X}u' for n in mask)+'},\n')
+        f.write('};\n')
+        f.write('/* Logical walkability: one bit per tile, rows indexed by v. */\n')
+        f.write('static const u8 g_cave_walkable[32][4] = {\n')
+        for row in logical_grid():
+            packed_row = [sum(int(row[x + bit]) << bit for bit in range(8))
+                          for x in range(0, 32, 8)]
+            f.write('\t{'+', '.join(f'0x{n:02X}u' for n in packed_row)+'},\n')
         f.write('};\n')
     if args.depth:
         args.depth.write_bytes(depth)

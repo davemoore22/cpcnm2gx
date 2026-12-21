@@ -15,6 +15,7 @@ typedef struct {
 	u8 cave_occlusion[ASSET_CAVE_CAPACITY][32];
 	u8 player_heads[8][ASSET_PLAYER_HALF_BYTES];
 	u8 player_bodies[3][ASSET_PLAYER_HALF_BYTES];
+	u8 cave_walkable[32][4];
 } asset_memory_t;
 
 #define ASSETS ((asset_memory_t *)MEMORY_ASSET_BASE)

@@ -6,6 +6,7 @@
 void scroll_init(void);
 
 /* Screen-space directions; diagonals combine one horizontal and vertical. */
+#define SCROLL_STEP 2u
 #define SCROLL_LEFT  0x01u
 #define SCROLL_RIGHT 0x02u
 #define SCROLL_UP    0x04u

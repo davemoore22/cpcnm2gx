@@ -138,8 +138,8 @@ done:
  * X magnification 2 and Y magnification 1 match Mode 1 graphics.
  * The CRTC starts at coordinate 0, with the first word masked.
  */
-#define PLAYER_SPRITE_X ((VIDEO_PLAYFIELD_X + VIDEO_PLAYFIELD_WIDTH / 2u - 8u) * 2u)
-#define PLAYER_SPRITE_Y (VIDEO_PLAYFIELD_Y + VIDEO_PLAYFIELD_HEIGHT / 2u - 8u)
+#define PLAYER_SPRITE_X ((PLAYER_FEET_X - 8u) * 2u)
+#define PLAYER_SPRITE_Y (VIDEO_PLAYFIELD_Y + PLAYER_FEET_Y - 15u)
 #define PLAYER_SPRITE_MAG 0x09u
 
 void player_init(void) {

@@ -8,7 +8,6 @@
 #define SCROLL_ROW_WORDS VIDEO_SCROLL_CRTC_CHARS
 #define SCROLL_WORD_PIXELS 8u
 #define SCROLL_HIDE_LEFT 0x80u
-#define SCROLL_STEP 2u
 
 /* Edge recycling relies on a step that divides a CRTC word and raster
  * group. World travel must also be aligned so a boundary never forces a
