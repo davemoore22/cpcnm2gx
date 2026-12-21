@@ -16,11 +16,11 @@
 #define MEMORY_PAYLOAD_LIMIT 0x8000u
 
 /* 8000-877F is linear HUD and 8780-8783 DMA timer.
- * 8784-87FF reserved. 8800-A3FF fixed asset storage.
- * A400-BFFF available for future world/entity state.
+ * 8784-87FF reserved. 8800-A87F fixed asset storage.
+ * A880-BFFF available for future world/entity state.
  * C000-FFFF is the scrolling video ring.
  */
 #define MEMORY_ASSET_BASE   0x8800u
-#define MEMORY_ASSET_LIMIT  0xA400u
-#define MEMORY_WORLD_BASE   0xA400u
+#define MEMORY_ASSET_LIMIT  0xA880u
+#define MEMORY_WORLD_BASE   0xA880u
 #define MEMORY_WORLD_LIMIT  0xC000u

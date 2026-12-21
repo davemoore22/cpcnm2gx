@@ -3,6 +3,7 @@
 #include "lib/video.h"
 #include "lib/collision.h"
 #include "lib/scroll.h"
+#include "lib/assets.h"
 
 /* Surrounding test. Slots 1..8 are enemies, slot 0 is the
  * player. Slots 9..15 remain available for projectiles/effects. */
@@ -18,72 +19,47 @@
 
 typedef struct {
 	u16 x, y;
-	u8 left;
+	u8 facing;
 } enemy_spawn_t;
 
 typedef struct {
 	u16 world_x, world_y, screen_x;
-	u8 screen_y, left, visible, displayed_left;
+	u8 screen_y, facing, visible, displayed_facing;
 } enemy_state_t;
 
 /* The original eight diagnostic positions, now expressed as world feet.
  * All eight positions are walkable in the current cave. */
 static const enemy_spawn_t g_spawns[ENEMY_COUNT] = {
-	{192, 103, 0}, {288, 103, 1},
-	{206,  79, 0}, {248,  79, 1},
-	{168, 127, 1}, {272, 127, 0},
-	{208, 151, 1}, {290, 151, 0},
+	{192, 103, 2}, {288, 103, 6},
+	{206,  79, 2}, {248,  79, 6},
+	{168, 127, 6}, {272, 127, 2},
+	{208, 151, 6}, {290, 151, 2},
 };
 
 /* Eight assigned attack positions on a projected 48x24 ellipse.
  * The table is indexed by enemy slot, not by the player's facing.
  * Signed deltas let goals extend past the world edge without wrapping;
  * collision_resolve still rejects any illegal movement. */
-static const signed char g_attack_offsets[ENEMY_COUNT][2] = {
-	{-24,   0}, {24,   0},
-	{-18,  -8}, {18,  -8},
-	{-18,   8}, {18,   8},
-	{  0, -12}, { 0,  12},
+typedef struct {
+	signed char x, y;
+	u8 inward_facing;
+} enemy_attack_slot_t;
+
+static const enemy_attack_slot_t g_attack_slots[ENEMY_COUNT] = {
+	{-24,   0, 2}, {24,   0, 6},
+	{-18,  -8, 3}, {18,  -8, 5},
+	{-18,   8, 1}, {18,   8, 7},
+	{  0, -12, 4}, { 0,  12, 0},
 };
 
 static enemy_state_t g_enemies[ENEMY_COUNT];
 static u8 g_move_phase;
 
-/* The shared sprite palette uses indices 1-4 for the player.
- * Enemy indices 5-7 are opaque outline, shade and gold highlight.
- * Zero is transparent, including the corners of the pattern. */
-static const u8 g_enemy_heads[2][8][ENEMY_SIZE] = {
-	{ /* East (right) */
-		{0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-		{0, 0, 0, 5, 7, 5, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0},
-		{0, 0, 0, 5, 7, 7, 5, 5, 7, 5, 0, 0, 0, 0, 0, 0},
-		{0, 0, 0, 0, 5, 7, 7, 7, 7, 7, 5, 0, 0, 0, 0, 0},
-		{0, 0, 0, 5, 7, 7, 7, 5, 7, 7, 7, 5, 5, 0, 0, 0},
-		{0, 0, 0, 5, 7, 7, 7, 7, 7, 7, 7, 7, 7, 5, 0, 0},
-		{0, 0, 0, 0, 5, 7, 6, 6, 6, 6, 7, 7, 5, 0, 0, 0},
-		{0, 0, 5, 5, 5, 7, 7, 7, 7, 7, 7, 5, 5, 5, 0, 0},
-	},
-	{ /* West (left) */
-		{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0},
-		{0, 0, 0, 0, 0, 0, 0, 5, 0, 0, 5, 7, 5, 0, 0, 0},
-		{0, 0, 0, 0, 0, 0, 5, 7, 5, 5, 7, 7, 5, 0, 0, 0},
-		{0, 0, 0, 0, 0, 5, 7, 7, 7, 7, 7, 5, 0, 0, 0, 0},
-		{0, 0, 0, 5, 5, 7, 7, 7, 5, 7, 7, 7, 5, 0, 0, 0},
-		{0, 0, 5, 7, 7, 7, 7, 7, 7, 7, 7, 7, 5, 0, 0, 0},
-		{0, 0, 0, 5, 7, 7, 6, 6, 6, 6, 7, 5, 0, 0, 0, 0},
-		{0, 0, 5, 5, 5, 7, 7, 7, 7, 7, 7, 5, 5, 5, 0, 0},
-	},
-};
-
-static const u8 g_enemy_body[8][ENEMY_SIZE] = {
-	{0, 5, 7, 7, 5, 7, 7, 7, 7, 7, 7, 5, 7, 7, 5, 0},
-	{0, 5, 7, 6, 5, 5, 7, 7, 7, 7, 5, 5, 6, 7, 5, 0},
-	{0, 0, 5, 5, 0, 5, 7, 7, 7, 7, 5, 0, 5, 5, 0, 0},
-	{0, 0, 0, 0, 0, 5, 7, 6, 6, 7, 5, 0, 0, 0, 0, 0},
-	{0, 0, 0, 0, 5, 7, 6, 5, 5, 6, 7, 5, 0, 0, 0, 0},
-	{0, 0, 0, 0, 5, 7, 5, 0, 0, 5, 7, 5, 0, 0, 0, 0},
-	{0, 0, 0, 5, 7, 7, 5, 0, 0, 5, 7, 7, 5, 0, 0, 0},
-	{0, 0, 0, 5, 5, 5, 5, 0, 0, 5, 5, 5, 5, 0, 0, 0},
+/* Same screen-space facing order as the player: N, NE, E, SE,
+ * S, SW, W, NW. Indexed by the accepted collision movement mask. */
+static const u8 g_facing_by_movement[16] = {
+	4, 6, 2, 4, 0, 7, 1, 0,
+	4, 5, 3, 4, 4, 6, 2, 4
 };
 
 /* Present prepared world feet against the same committed camera. */
@@ -119,11 +95,11 @@ void enemy_present(u16 camera_x, u16 camera_y) {
 
 			/* Upload only a changed head, before revealing a hidden slot.
 			 * Off-screen turns require no ASIC pattern writes. */
-			if (e->left != e->displayed_left) {
+			if (e->facing != e->displayed_facing) {
 				cpct_memcpy((void *)(ASIC_SPRITE_PATTERN +
 					((u16)(ENEMY_SLOT_FIRST + i) << 8)),
-					g_enemy_heads[e->left], sizeof(g_enemy_heads[0]));
-				e->displayed_left = e->left;
+					ASSETS->enemy_heads[e->facing], ASSET_ENEMY_HALF_BYTES);
+				e->displayed_facing = e->facing;
 			}
 
 			if (!e->visible) {
@@ -156,14 +132,14 @@ void enemy_init(void) {
 		attr[ASIC_SPRITE_MAG_OFFSET] = 0;
 		attr[3] = 0; /* all displayed Y coordinates fit in a byte */
 		cpct_memcpy((void *)(ASIC_SPRITE_PATTERN + ((u16)slot << 8)),
-			g_enemy_heads[g_spawns[i].left], sizeof(g_enemy_heads[0]));
-		cpct_memcpy((void *)(ASIC_SPRITE_PATTERN + ((u16)slot << 8) + 128u),
-			g_enemy_body, sizeof(g_enemy_body));
+			ASSETS->enemy_heads[g_spawns[i].facing], ASSET_ENEMY_HALF_BYTES);
+		cpct_memcpy((void *)(ASIC_SPRITE_PATTERN + ((u16)slot << 8) + ASSET_ENEMY_HALF_BYTES),
+			ASSETS->enemy_body, ASSET_ENEMY_HALF_BYTES);
 
 		g_enemies[i].world_x = g_spawns[i].x;
 		g_enemies[i].world_y = g_spawns[i].y;
-		g_enemies[i].left = g_spawns[i].left;
-		g_enemies[i].displayed_left = g_spawns[i].left;
+		g_enemies[i].facing = g_spawns[i].facing;
+		g_enemies[i].displayed_facing = g_spawns[i].facing;
 		g_enemies[i].screen_x = 0xFFFFu;
 		g_enemies[i].screen_y = 0xFFu;
 		g_enemies[i].visible = 0;
@@ -185,8 +161,8 @@ void enemy_step(u16 target_x, u16 target_y) {
 		/* Aim for an assigned position around the player, not directly
 		 * at the player. Signed differences are safe at the world edges
 		 * and remain well within a 16-bit int for this 512x512 map. */
-		int dx = (int)target_x - (int)e->world_x + g_attack_offsets[i][0];
-		int dy = (int)target_y - (int)e->world_y + g_attack_offsets[i][1];
+		int dx = (int)target_x - (int)e->world_x + g_attack_slots[i].x;
+		int dy = (int)target_y - (int)e->world_y + g_attack_slots[i].y;
 
 		if (dx < -ENEMY_STOP_RADIUS)
 			request = SCROLL_LEFT;
@@ -197,24 +173,29 @@ void enemy_step(u16 target_x, u16 target_y) {
 		else if (dy > ENEMY_STOP_RADIUS)
 			request |= SCROLL_DOWN;
 
-		if (!request)
+		if (!request) {
+			/* Settled at this slot: aim inward, without angle maths. */
+			e->facing = g_attack_slots[i].inward_facing;
 			continue;
+		}
 
 		u8 movement = collision_resolve(request, e->world_x, e->world_y);
 
-		if (movement & SCROLL_LEFT) {
+		/* Use accepted movement, including sliding. Preserve the
+		 * previous facing if a wall prevents every requested step. */
+		if (!movement)
+			continue;
+		e->facing = g_facing_by_movement[movement];
+
+		if (movement & SCROLL_LEFT)
 			e->world_x -= SCROLL_STEP;
-			e->left = 1;
-		} else if (movement & SCROLL_RIGHT) {
+		else if (movement & SCROLL_RIGHT)
 			e->world_x += SCROLL_STEP;
-			e->left = 0;
-		}
 
 		if (movement & SCROLL_UP)
 			e->world_y -= SCROLL_STEP;
 		else if (movement & SCROLL_DOWN)
 			e->world_y += SCROLL_STEP;
-		/* Vertical-only movement retains the previous horizontal face. */
 	}
 
 	g_move_phase ^= 1u;

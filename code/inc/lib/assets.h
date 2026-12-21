@@ -8,6 +8,7 @@
  */
 #define ASSET_CAVE_CAPACITY 32u
 #define ASSET_PLAYER_HALF_BYTES 128u
+#define ASSET_ENEMY_HALF_BYTES 128u
 
 typedef struct {
 	u8 cave_map[32][16];
@@ -16,6 +17,8 @@ typedef struct {
 	u8 player_heads[8][ASSET_PLAYER_HALF_BYTES];
 	u8 player_bodies[3][ASSET_PLAYER_HALF_BYTES];
 	u8 cave_walkable[32][4];
+	u8 enemy_heads[8][ASSET_ENEMY_HALF_BYTES];
+	u8 enemy_body[ASSET_ENEMY_HALF_BYTES];
 } asset_memory_t;
 
 #define ASSETS ((asset_memory_t *)MEMORY_ASSET_BASE)

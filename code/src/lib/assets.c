@@ -9,6 +9,7 @@
 #endif
 #include "cave_data.h"
 #include "player_data.h"
+#include "enemy_data.h"
 
 #if CAVE_BLOCK_COUNT > ASSET_CAVE_CAPACITY
 #error The generated cave exceeds the reserved block capacity.
@@ -25,4 +26,6 @@ void assets_init(void) {
 	cpct_memcpy(ASSETS->player_heads, g_player_heads, sizeof(g_player_heads));
 	cpct_memcpy(ASSETS->player_bodies, g_player_bodies, sizeof(g_player_bodies));
 	cpct_memcpy(ASSETS->cave_walkable, g_cave_walkable, sizeof(g_cave_walkable));
+	cpct_memcpy(ASSETS->enemy_heads, g_enemy_heads, sizeof(g_enemy_heads));
+	cpct_memcpy(ASSETS->enemy_body, g_enemy_body, sizeof(g_enemy_body));
 }
