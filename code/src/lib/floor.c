@@ -15,6 +15,108 @@
 #error The fixed cave data expects a 512x512 projected world.
 #endif
 
+/* A horizontal source span may cover up to eleven dictionary blocks,
+ * but the destination is contiguous within one 2 KiB raster plane.
+ * Stream the entire run at once. C splits only at the plane wrap. */
+#ifdef __SDCC
+
+u8 * volatile g_floor_span_dst;
+const u8 * volatile g_floor_span_map;
+const u8 * volatile g_floor_span_base;
+volatile u8 g_floor_span_phase;
+volatile u8 g_floor_span_remaining;
+
+/* No C argument ABI assumptions; preserve IX as the map pointer.
+ * Interrupts remain enabled, including during LDIR.
+ * All block data is 128 bytes (8 bytes x 16 rows). */
+static void floor_copy_span_z80(void) __naked {
+
+	__asm
+		push ix
+		ld de, (_g_floor_span_dst)
+		ld ix, (_g_floor_span_map)
+
+	 nm2gx_span_block:
+		/* HL = map entry * 128 + base of selected scanline. */
+		ld h, 0(ix)
+		ld l, #0
+		srl h
+		rr l
+		ld bc, (_g_floor_span_base)
+		add hl, bc
+
+		/* The first fragment may start part-way across a block. */
+		ld a, (_g_floor_span_phase)
+		ld c, a
+		ld b, #0
+		add hl, bc
+		ld a, #8
+		sub c
+		ld c, a
+
+		/* BC = min(8 - phase, remaining). Always nonzero. */
+		ld a, (_g_floor_span_remaining)
+		cp c
+		jr nc, nm2gx_span_count
+		ld c, a
+
+	 nm2gx_span_count:
+		sub c
+		ld (_g_floor_span_remaining), a
+		ld b, #0
+		ldir
+
+		ld a, (_g_floor_span_remaining)
+		or a
+		jr z, nm2gx_span_done
+
+		/* All subsequent blocks begin at phase zero. */
+		inc ix
+		xor a
+		ld (_g_floor_span_phase), a
+		jr nm2gx_span_block
+
+	 nm2gx_span_done:
+		pop ix
+		ret
+	__endasm;
+}
+
+static void floor_copy_span_run(u8 *dst, const u8 *map,
+		const u8 *base, u8 phase, u8 count) {
+
+	g_floor_span_dst = dst;
+	g_floor_span_map = map;
+	g_floor_span_base = base;
+	g_floor_span_phase = phase;
+	g_floor_span_remaining = count;
+	floor_copy_span_z80();
+}
+
+#else
+
+/* Portable reference implementation used by host-side tests. */
+static void floor_copy_span_run(u8 *dst, const u8 *map,
+		const u8 *base, u8 phase, u8 count) {
+
+	while (count) {
+		u8 run = CAVE_BLOCK_BYTES - phase;
+		if (run > count)
+			run = count;
+
+		const u8 *src = base + ((u16)*map << 7) + phase;
+		cpct_memcpy(dst, src, run);
+		count -= run;
+		if (!count)
+			break;
+		dst += run;
+		++map;
+		phase = 0;
+	}
+}
+
+#endif
+
 void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 
 	u8 *plane = (u8 *)VIDEO_VRAM_BASE + ((world_y & 7u) << 11);
@@ -23,25 +125,22 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 	u16 offset = ((world_y >> 3) * VIDEO_SCROLL_BYTES + byte_x) & FLOOR_SLICE_MASK;
 	u8 remaining = VIDEO_SCROLL_BYTES - first;
 	const u8 *map = ASSETS->cave_map[world_y >> 4];
-	u8 row_offset = (world_y & 15u) << 3;
+	const u8 *base = (const u8 *)&ASSETS->cave_blocks + ((world_y & 15u) << 3);
+	u16 available = (FLOOR_SLICE_MASK + 1u) - offset;
 
-	/* Stop each bulk copy at a block or VRAM plane boundary. */
-	while (remaining) {
-		u8 phase = byte_x & 7u;
-		u8 count = CAVE_BLOCK_BYTES - phase;
-		u16 available = (FLOOR_SLICE_MASK + 1u) - offset;
-		const u8 *src = ASSETS->cave_blocks[map[byte_x >> 3]] + row_offset + phase;
-
-		if (count > remaining)
-			count = remaining;
-		if ((u16)count > available)
-			count = (u8)available;
-
-		cpct_memcpy(plane + offset, src, count);
+	/* Preserve exactly the original hidden-word exclusion. The
+	 * incoming line spans at most two contiguous destination runs. */
+	if ((u16)remaining > available) {
+		u8 count = (u8)available;
+		floor_copy_span_run(plane + offset, map + (byte_x >> 3),
+			base, byte_x & 7u, count);
 		remaining -= count;
 		byte_x += count;
-		offset = (offset + count) & FLOOR_SLICE_MASK;
+		offset = 0;
 	}
+
+	floor_copy_span_run(plane + offset, map + (byte_x >> 3),
+		base, byte_x & 7u, remaining);
 
 	enemy_overlay_span(world_y, world_word, skip_first);
 }
