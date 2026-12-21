@@ -24,6 +24,16 @@
 #define ASIC_PEN0 (*(volatile u16 *)0x6400u)
 #define ASIC_PEN3 (*(volatile u16 *)0x6406u)
 
+/* Plus hardware sprites. Pattern RAM is byte-per-pixel; sprite inks
+ * are shared and index zero is transparent. Attribute stride is 8.
+ */
+#define ASIC_SPRITE_PATTERN ((volatile u8 *)0x4000u)
+#define ASIC_SPRITE_ATTR ((volatile u8 *)0x6000u)
+#define ASIC_SPRITE_PALETTE ((volatile u16 *)0x6422u)
+#define ASIC_SPRITE_COUNT 16u
+#define ASIC_SPRITE_ATTR_STRIDE 8u
+#define ASIC_SPRITE_MAG_OFFSET 4u
+
 /* Public Functions */
 void hardware_init(void);
 

@@ -5,6 +5,7 @@
 #include "lib/raster.h"
 #include "lib/profile.h"
 #include "lib/scroll.h"
+#include "lib/player.h"
 
 void game_start(void) {
 
@@ -15,6 +16,8 @@ void game_start(void) {
 		/* The video module signals configuration errors in the border. */
 		while (1) {}
 	}
+
+	player_init();
 
 	u8 frame = raster_get_frame();
 
