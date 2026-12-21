@@ -1,175 +1,111 @@
 #include "lib/enemy.h"
+#include "lib/hardware.h"
 #include "lib/video.h"
-#include "lib/floor.h"
 
-/* Fixed horizontal patrol in the starting room. All positions along
- * this path have clear floor and a walkable foot position. */
+/* The same diagnostic creature and patrol, now in ASIC slot 1.
+ * Slot 0 remains the player. World coordinates describe the top left. */
+#define ENEMY_SLOT 1u
+#define ENEMY_SIZE 16u
 #define ENEMY_X_MIN 184u
 #define ENEMY_X_MAX 248u
 #define ENEMY_Y 88u
-#define ENEMY_HEIGHT 16u
 #define ENEMY_STEP 2u
-#define ENEMY_RING_MASK 0x07FFu
+#define ENEMY_MAG 0x09u
+#define ENEMY_ATTR (ASIC_SPRITE_ATTR + ENEMY_SLOT * ASIC_SPRITE_ATTR_STRIDE)
+#define ENEMY_PATTERN (ASIC_SPRITE_PATTERN + ENEMY_SLOT * 256u)
 
 static u16 g_enemy_x;
 static u8 g_enemy_left;
-static u8 g_first_byte, g_end_byte;
-static const u8 *g_pattern;
+static u16 g_screen_x, g_screen_y;
+static u8 g_visible;
 
-/* Five (keep,data) pairs per row, including transparent padding.
- * Three layouts cover the union of old and new two-pixel positions:
- * aligned with restored byte on right, two-pixel shifted, aligned
- * with restored byte on left. 480 bytes, no runtime shifting or
- * per-byte test for whether to restore versus mask. */
-static const u8 g_enemy_aligned[ENEMY_HEIGHT * 10u] = {
-	0xFFu, 0x00u, 0x77u, 0x88u, 0xEEu, 0x11u, 0xFFu, 0x00u, 0xFFu, 0x00u,
-	0xEEu, 0x11u, 0x33u, 0x4Cu, 0xCCu, 0x23u, 0x77u, 0x88u, 0xFFu, 0x00u,
-	0xEEu, 0x11u, 0x00u, 0x3Fu, 0x00u, 0xCFu, 0x77u, 0x88u, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x00u, 0x8Fu, 0x00u, 0x1Fu, 0xFFu, 0x00u, 0xFFu, 0x00u,
-	0xEEu, 0x11u, 0x00u, 0x2Fu, 0x00u, 0x4Fu, 0x77u, 0x88u, 0xFFu, 0x00u,
-	0xEEu, 0x11u, 0x00u, 0x0Fu, 0x00u, 0x0Fu, 0x77u, 0x88u, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x00u, 0xBCu, 0x00u, 0xD3u, 0xFFu, 0x00u, 0xFFu, 0x00u,
-	0xCCu, 0x33u, 0x00u, 0x8Fu, 0x00u, 0x1Fu, 0x33u, 0xCCu, 0xFFu, 0x00u,
-	0x88u, 0x47u, 0x00u, 0x8Fu, 0x00u, 0x1Fu, 0x11u, 0x2Eu, 0xFFu, 0x00u,
-	0x88u, 0x56u, 0x00u, 0xCFu, 0x00u, 0x3Fu, 0x11u, 0xA6u, 0xFFu, 0x00u,
-	0xCCu, 0x33u, 0x88u, 0x47u, 0x11u, 0x2Eu, 0x33u, 0xCCu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x88u, 0x56u, 0x11u, 0xA6u, 0xFFu, 0x00u, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x00u, 0xBDu, 0x00u, 0xDBu, 0xFFu, 0x00u, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x11u, 0xAEu, 0x88u, 0x57u, 0xFFu, 0x00u, 0xFFu, 0x00u,
-	0xEEu, 0x11u, 0x11u, 0x2Eu, 0x88u, 0x47u, 0x77u, 0x88u, 0xFFu, 0x00u,
-	0xEEu, 0x11u, 0x11u, 0xEEu, 0x88u, 0x77u, 0x77u, 0x88u, 0xFFu, 0x00u,
+/* The shared sprite palette uses indices 1-4 for the player.
+ * Enemy indices 5-7 are opaque outline, shade and gold highlight.
+ * Zero is transparent, including the corners of the pattern. */
+static const u8 g_enemy_pattern[ENEMY_SIZE][ENEMY_SIZE] = {
+	{0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0},
+	{0, 0, 0, 5, 7, 5, 0, 0, 0, 0, 5, 7, 5, 0, 0, 0},
+	{0, 0, 0, 5, 7, 7, 5, 5, 5, 5, 7, 7, 5, 0, 0, 0},
+	{0, 0, 0, 0, 5, 7, 7, 7, 7, 7, 7, 5, 0, 0, 0, 0},
+	{0, 0, 0, 5, 7, 7, 5, 7, 7, 5, 7, 7, 5, 0, 0, 0},
+	{0, 0, 0, 5, 7, 7, 7, 7, 7, 7, 7, 7, 5, 0, 0, 0},
+	{0, 0, 0, 0, 5, 7, 6, 6, 6, 6, 7, 5, 0, 0, 0, 0},
+	{0, 0, 5, 5, 5, 7, 7, 7, 7, 7, 7, 5, 5, 5, 0, 0},
+	{0, 5, 7, 7, 5, 7, 7, 7, 7, 7, 7, 5, 7, 7, 5, 0},
+	{0, 5, 7, 6, 5, 5, 7, 7, 7, 7, 5, 5, 6, 7, 5, 0},
+	{0, 0, 5, 5, 0, 5, 7, 7, 7, 7, 5, 0, 5, 5, 0, 0},
+	{0, 0, 0, 0, 0, 5, 7, 6, 6, 7, 5, 0, 0, 0, 0, 0},
+	{0, 0, 0, 0, 5, 7, 6, 5, 5, 6, 7, 5, 0, 0, 0, 0},
+	{0, 0, 0, 0, 5, 7, 5, 0, 0, 5, 7, 5, 0, 0, 0, 0},
+	{0, 0, 0, 5, 7, 7, 5, 0, 0, 5, 7, 7, 5, 0, 0, 0},
+	{0, 0, 0, 5, 5, 5, 5, 0, 0, 5, 5, 5, 5, 0, 0, 0},
 };
 
-static const u8 g_enemy_shifted[ENEMY_HEIGHT * 10u] = {
-	0xFFu, 0x00u, 0xDDu, 0x22u, 0xFFu, 0x00u, 0xBBu, 0x44u, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x88u, 0x57u, 0xFFu, 0x00u, 0x11u, 0xAEu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x88u, 0x47u, 0x00u, 0xFFu, 0x11u, 0x2Eu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xCCu, 0x23u, 0x00u, 0x0Fu, 0x33u, 0x4Cu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x88u, 0x47u, 0x00u, 0x9Fu, 0x11u, 0x2Eu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x88u, 0x47u, 0x00u, 0x0Fu, 0x11u, 0x2Eu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xCCu, 0x23u, 0x00u, 0xF0u, 0x33u, 0x4Cu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x00u, 0xEFu, 0x00u, 0x0Fu, 0x00u, 0x7Fu, 0xFFu, 0x00u,
-	0xEEu, 0x11u, 0x00u, 0x2Fu, 0x00u, 0x0Fu, 0x00u, 0x4Fu, 0x77u, 0x88u,
-	0xEEu, 0x11u, 0x00u, 0x7Bu, 0x00u, 0x0Fu, 0x00u, 0xEDu, 0x77u, 0x88u,
-	0xFFu, 0x00u, 0x22u, 0xDDu, 0x00u, 0x0Fu, 0x44u, 0xBBu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xEEu, 0x11u, 0x00u, 0x69u, 0x77u, 0x88u, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xCCu, 0x23u, 0x00u, 0xF6u, 0x33u, 0x4Cu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xCCu, 0x23u, 0x66u, 0x99u, 0x33u, 0x4Cu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x88u, 0x47u, 0x66u, 0x99u, 0x11u, 0x2Eu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0x88u, 0x77u, 0x66u, 0x99u, 0x11u, 0xEEu, 0xFFu, 0x00u,
-};
+static void enemy_place(u16 camera_x, u16 camera_y) {
 
-static const u8 g_enemy_left_pad[ENEMY_HEIGHT * 10u] = {
-	0xFFu, 0x00u, 0xFFu, 0x00u, 0x77u, 0x88u, 0xEEu, 0x11u, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xEEu, 0x11u, 0x33u, 0x4Cu, 0xCCu, 0x23u, 0x77u, 0x88u,
-	0xFFu, 0x00u, 0xEEu, 0x11u, 0x00u, 0x3Fu, 0x00u, 0xCFu, 0x77u, 0x88u,
-	0xFFu, 0x00u, 0xFFu, 0x00u, 0x00u, 0x8Fu, 0x00u, 0x1Fu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xEEu, 0x11u, 0x00u, 0x2Fu, 0x00u, 0x4Fu, 0x77u, 0x88u,
-	0xFFu, 0x00u, 0xEEu, 0x11u, 0x00u, 0x0Fu, 0x00u, 0x0Fu, 0x77u, 0x88u,
-	0xFFu, 0x00u, 0xFFu, 0x00u, 0x00u, 0xBCu, 0x00u, 0xD3u, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xCCu, 0x33u, 0x00u, 0x8Fu, 0x00u, 0x1Fu, 0x33u, 0xCCu,
-	0xFFu, 0x00u, 0x88u, 0x47u, 0x00u, 0x8Fu, 0x00u, 0x1Fu, 0x11u, 0x2Eu,
-	0xFFu, 0x00u, 0x88u, 0x56u, 0x00u, 0xCFu, 0x00u, 0x3Fu, 0x11u, 0xA6u,
-	0xFFu, 0x00u, 0xCCu, 0x33u, 0x88u, 0x47u, 0x11u, 0x2Eu, 0x33u, 0xCCu,
-	0xFFu, 0x00u, 0xFFu, 0x00u, 0x88u, 0x56u, 0x11u, 0xA6u, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xFFu, 0x00u, 0x00u, 0xBDu, 0x00u, 0xDBu, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xFFu, 0x00u, 0x11u, 0xAEu, 0x88u, 0x57u, 0xFFu, 0x00u,
-	0xFFu, 0x00u, 0xEEu, 0x11u, 0x11u, 0x2Eu, 0x88u, 0x47u, 0x77u, 0x88u,
-	0xFFu, 0x00u, 0xEEu, 0x11u, 0x11u, 0xEEu, 0x88u, 0x77u, 0x77u, 0x88u,
-};
+	/* The ASIC does not clip sprites against our frame and HUD.
+	 * For this first trial, hide a partially visible sprite instead
+	 * of drawing over the guards. Partial clipping comes later. */
+	if (g_enemy_x < camera_x + VIDEO_PLAYFIELD_X ||
+		g_enemy_x + ENEMY_SIZE > camera_x + VIDEO_PLAYFIELD_X + VIDEO_PLAYFIELD_WIDTH ||
+		ENEMY_Y < camera_y ||
+		ENEMY_Y + ENEMY_SIZE > camera_y + VIDEO_PLAYFIELD_HEIGHT) {
 
-static void enemy_select_pattern(void) {
+		if (g_visible) {
+			ENEMY_ATTR[ASIC_SPRITE_MAG_OFFSET] = 0;
+			g_visible = 0;
+		}
+		return;
+	}
 
-	g_first_byte = g_enemy_x >> 2;
-	if (g_enemy_x & 2u) {
-		g_end_byte = g_first_byte + 5u;
-		g_pattern = g_enemy_shifted;
-	} else {
-		g_end_byte = g_first_byte + 4u;
-		g_pattern = g_enemy_aligned;
+	/* ASIC X is in Mode 2 units. Magnification 2x1 makes the
+	 * displayed pattern 16 Mode 1 pixels by 16 scanlines. */
+	u16 x = (g_enemy_x - camera_x) * 2u;
+	u16 y = VIDEO_PLAYFIELD_Y + ENEMY_Y - camera_y;
+
+	if (x != g_screen_x) {
+		ENEMY_ATTR[0] = (u8)x;
+		ENEMY_ATTR[1] = (u8)(x >> 8);
+		g_screen_x = x;
+	}
+	if (y != g_screen_y) {
+		ENEMY_ATTR[2] = (u8)y;
+		ENEMY_ATTR[3] = (u8)(y >> 8);
+		g_screen_y = y;
+	}
+
+	if (!g_visible) {
+		ENEMY_ATTR[ASIC_SPRITE_MAG_OFFSET] = ENEMY_MAG;
+		g_visible = 1;
 	}
 }
 
 void enemy_init(void) {
 
+	ENEMY_ATTR[ASIC_SPRITE_MAG_OFFSET] = 0;
+	cpct_memcpy((void *)ENEMY_PATTERN, g_enemy_pattern, sizeof(g_enemy_pattern));
+
+	/* Palette register zero corresponds to sprite ink 1. */
+	ASIC_SPRITE_PALETTE[4] = cpctm_asicColor(0, 0, 0);
+	ASIC_SPRITE_PALETTE[5] = cpctm_asicColor(6, 4, 3);
+	ASIC_SPRITE_PALETTE[6] = cpctm_asicColor(15, 12, 7);
+
 	g_enemy_x = ENEMY_X_MIN;
 	g_enemy_left = 0;
-	enemy_select_pattern();
-}
+	g_screen_x = 0xFFFFu;
+	g_screen_y = 0xFFFFu;
+	g_visible = 0;
 
-/* Composite a clipped interval of one row. 'end' is exclusive.
- * The exact CPC raster-ring address matches floor_draw_span.
- * The mask/pixel pairs are precomputed, so there is no pixel loop. */
-static void enemy_blit_row(u16 y, u8 first, u8 end) {
-
-	u8 *plane = (u8 *)VIDEO_VRAM_BASE + ((y & 7u) << 11);
-	u16 offset = ((y >> 3) * VIDEO_SCROLL_BYTES + first) & ENEMY_RING_MASK;
-	u8 row = (u8)(y - ENEMY_Y);
-	const u8 *src = g_pattern + (u16)row * 10u;
-	src += (first - g_first_byte) << 1;
-
-	do {
-		plane[offset] = (plane[offset] & src[0]) | src[1];
-		src += 2;
-		offset = (offset + 1u) & ENEMY_RING_MASK;
-	} while (++first < end);
-}
-
-void enemy_overlay_span(u16 world_y, u8 world_word, u8 skip_first) {
-
-	/* Clip to the exact regenerated interval, including the skipped
-	 * hidden first word on aligned diagonal scrolls. */
-	if (world_y < ENEMY_Y || world_y >= ENEMY_Y + ENEMY_HEIGHT)
-		return;
-
-	u8 first = (world_word << 1) + (skip_first ? 2u : 0u);
-	u8 end = (world_word << 1) + VIDEO_SCROLL_BYTES;
-
-	if (end <= g_first_byte || first >= g_end_byte)
-		return;
-	if (first < g_first_byte)
-		first = g_first_byte;
-	if (end > g_end_byte)
-		end = g_end_byte;
-
-	enemy_blit_row(world_y, first, end);
-}
-
-void enemy_overlay_column(u16 world_y, u8 world_word) {
-
-	/* A streamed CRTC word is two Mode 1 bytes. Only touch the
-	 * intersection with the enemy, never its currently visible bytes. */
-	u8 first = world_word << 1;
-	u8 end = first + 2u;
-
-	if (end <= g_first_byte || first >= g_end_byte)
-		return;
-
-	u16 bottom = world_y + VIDEO_PLAYFIELD_HEIGHT;
-
-	if (bottom <= ENEMY_Y || world_y >= ENEMY_Y + ENEMY_HEIGHT)
-		return;
-	if (world_y < ENEMY_Y)
-		world_y = ENEMY_Y;
-	if (bottom > ENEMY_Y + ENEMY_HEIGHT)
-		bottom = ENEMY_Y + ENEMY_HEIGHT;
-	if (first < g_first_byte)
-		first = g_first_byte;
-	if (end > g_end_byte)
-		end = g_end_byte;
-
-	do {
-		enemy_blit_row(world_y, first, end);
-	} while (++world_y < bottom);
+	enemy_place(0, 0);
 }
 
 void enemy_tick(u16 camera_x, u16 camera_y) {
 
-	u8 old_first = g_first_byte;
-	u8 old_end = g_end_byte;
+	/* Present the previous prepared world step against the camera
+	 * just committed by the raster scheduler, like the player.
+	 * No framebuffer drawing, masking or pattern upload here. */
+	enemy_place(camera_x, camera_y);
 
-	/* Advance even off screen. The streamed edges always use the
-	 * current world position and current pre-shifted pattern. */
 	if (g_enemy_x == ENEMY_X_MAX)
 		g_enemy_left = 1;
 	else if (g_enemy_x == ENEMY_X_MIN)
@@ -179,42 +115,4 @@ void enemy_tick(u16 camera_x, u16 camera_y) {
 		g_enemy_x -= ENEMY_STEP;
 	else
 		g_enemy_x += ENEMY_STEP;
-
-	enemy_select_pattern();
-
-	/* Clip to RESIDENT CRTC words, not just the visible pixel range.
-	 * During fine scrolling, partial edge words must already contain
-	 * updated graphics before their hidden pixels become visible.
-	 * The aligned hidden first word is excluded as in scroll_prepare. */
-	u8 resident_first = (u8)(((camera_x + 7u) >> 3) << 1);
-	u8 resident_end = resident_first + VIDEO_SCROLL_BYTES;
-	if (!(camera_x & 7u))
-		resident_first += 2u;
-
-	/* The union is always five bytes before clipping. Choose a mask
-	 * covering the entire region, including the old-only padding.
-	 * A transparent pair produces raw cave data, not stale VRAM. */
-	u8 first = old_first < g_first_byte ? old_first : g_first_byte;
-	u8 end = old_end > g_end_byte ? old_end : g_end_byte;
-	u8 dirty_first = first;
-	const u8 *pattern = g_first_byte > dirty_first ? g_enemy_left_pad : g_pattern;
-
-	if (first < resident_first)
-		first = resident_first;
-	if (end > resident_end)
-		end = resident_end;
-	if (first >= end)
-		return;
-
-	u16 top = camera_y > ENEMY_Y ? camera_y : ENEMY_Y;
-	u16 bottom = camera_y + VIDEO_PLAYFIELD_HEIGHT;
-	if (bottom > ENEMY_Y + ENEMY_HEIGHT)
-		bottom = ENEMY_Y + ENEMY_HEIGHT;
-	if (top >= bottom)
-		return;
-
-	/* Write the final composited image in one pass. No temporary
-	 * erased sprite is exposed to the display beam. */
-	pattern += (u16)(top - ENEMY_Y) * 10u + ((first - dirty_first) << 1);
-	floor_composite_strip(top, first, end - first, (u8)(bottom - top), pattern);
 }

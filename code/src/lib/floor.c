@@ -1,7 +1,6 @@
 #include "lib/floor.h"
 #include "lib/video.h"
 #include "lib/assets.h"
-#include "lib/enemy.h"
 
 /* The fixed test cave is pre-projected into a 16x32 grid of 32x16
  * screen-space blocks. Identical blocks share graphics. No pixel
@@ -141,8 +140,6 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 
 	floor_copy_span_run(plane + offset, map + (byte_x >> 3),
 		base, byte_x & 7u, remaining);
-
-	enemy_overlay_span(world_y, world_word, skip_first);
 }
 
 /* Incoming columns are always one CRTC word wide. A run contains
@@ -242,8 +239,6 @@ void floor_draw_column(u16 world_y, u8 world_word) {
 		/* All words are even-aligned and cannot straddle a plane. */
 		floor_copy_column_run(dst, src, count);
 	}
-
-	enemy_overlay_column(world_y - VIDEO_PLAYFIELD_HEIGHT, world_word);
 }
 
 /* One batch stays in the same CRTC character row, dictionary block

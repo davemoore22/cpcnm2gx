@@ -15,7 +15,6 @@ void game_start(void) {
 	 * Relocate it before separator_init or ASIC page connection.
 	 */
 	assets_init();
-	enemy_init();
 
 	if (!video_init()) {
 
@@ -24,6 +23,7 @@ void game_start(void) {
 	}
 
 	player_init();
+	enemy_init();
 
 	u8 frame = raster_get_frame();
 
@@ -45,9 +45,8 @@ void game_start(void) {
 		cpct_asicSetBorder(cpctm_asicColor(15, 0, 15));
 #endif
 
-		/* Update the software sprite immediately after the frame is
-		 * published, before keyboard, occlusion or edge work. This
-		 * gives it the longest possible lead over the display beam. */
+		/* Present the hardware enemy against the committed camera
+		 * early, before keyboard, occlusion or hidden edge work. */
 		u16 camera_x, camera_y;
 		scroll_get_camera(&camera_x, &camera_y);
 		enemy_tick(camera_x, camera_y);
