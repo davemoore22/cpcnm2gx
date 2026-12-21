@@ -133,7 +133,7 @@ Z80ASMFLAGS   := -l -o -s
 Z80CCINCLUDE  := -I$(CPCT_SRC) -I$(SRCDIR) -I$(INCDIR)
 Z80CCLINKARGS := -mz80 --no-std-crt0 -Wl-u \
                  --code-loc $(Z80CODELOC) \
-                 --data-loc 0 -l$(CPCT_LIB) 
+                 --data-loc 0x0400 -Wl-b_ASSET_LOAD=0x4000 -l$(CPCT_LIB)
 ####
 ## SECTION 4: CALCULATED FOLDERS, SUBFOLDERS AND FILES
 ##

@@ -42,3 +42,11 @@ include $(CPCT_PATH)/cfg/global_main_makefile.mk
 ##
 include cfg/disk_sector_manager.mk
 all: inject_sectors
+
+# Check the actual SDCC placement before hex2bin / DSK packaging.
+.PHONY: check-memory
+check-memory: $(IHXFILE)
+	python3 tools/check_memory.py $(IHXFILE:.ihx=.map) $(IHXFILE)
+
+$(BINFILE): | check-memory
+all: check-memory

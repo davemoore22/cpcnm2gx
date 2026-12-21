@@ -6,10 +6,14 @@
 #include "lib/profile.h"
 #include "lib/scroll.h"
 #include "lib/player.h"
+#include "lib/assets.h"
 
 void game_start(void) {
 
-	hardware_init();
+	/* The disk asset payload still lives in underlying RAM at 4000h.
+	 * Relocate it before separator_init or ASIC page connection.
+	 */
+	assets_init();
 
 	if (!video_init()) {
 

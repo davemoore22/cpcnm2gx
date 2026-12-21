@@ -1,6 +1,6 @@
 #include "lib/floor.h"
 #include "lib/video.h"
-#include "cave_data.h"
+#include "lib/assets.h"
 
 /* The fixed test cave is pre-projected into a 16x32 grid of 32x16
  * screen-space blocks. Identical blocks share graphics. No pixel
@@ -21,7 +21,7 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 	u8 byte_x = (world_word << 1) + first;
 	u16 offset = ((world_y >> 3) * VIDEO_SCROLL_BYTES + byte_x) & FLOOR_SLICE_MASK;
 	u8 remaining = VIDEO_SCROLL_BYTES - first;
-	const u8 *map = g_cave_map[world_y >> 4];
+	const u8 *map = ASSETS->cave_map[world_y >> 4];
 	u8 row_offset = (world_y & 15u) << 3;
 
 	/* Stop each bulk copy at a block or VRAM plane boundary. Preserve
@@ -31,7 +31,7 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 		u8 phase = byte_x & 7u;
 		u8 count = CAVE_BLOCK_BYTES - phase;
 		u16 available = (FLOOR_SLICE_MASK + 1u) - offset;
-		const u8 *src = g_cave_blocks[map[byte_x >> 3]] + row_offset + phase;
+		const u8 *src = ASSETS->cave_blocks[map[byte_x >> 3]] + row_offset + phase;
 
 		if (count > remaining)
 			count = remaining;
@@ -59,8 +59,8 @@ void floor_draw_column(u16 world_y, u8 world_word) {
 	while (remaining) {
 		u8 raster = world_y & 7u;
 		u8 count = 8u - raster;
-		u8 block = g_cave_map[world_y >> 4][block_x];
-		const u8 *src = g_cave_blocks[block] + ((world_y & 15u) << 3) + phase;
+		u8 block = ASSETS->cave_map[world_y >> 4][block_x];
+		const u8 *src = ASSETS->cave_blocks[block] + ((world_y & 15u) << 3) + phase;
 		u8 *dst = (u8 *)VIDEO_VRAM_BASE + ((u16)raster << 11) + offset;
 
 		if (count > remaining)
@@ -102,8 +102,8 @@ u8 floor_lower_occlusion(u16 world_x, u16 lower_y) {
 
 	for (u8 row = 0; row < 8u; ++row) {
 		u16 y = lower_y + row;
-		u8 block = g_cave_map[y >> 4][col];
-		const u8 *mask = g_cave_occlusion[block] + ((y & 15u) << 1);
+		u8 block = ASSETS->cave_map[y >> 4][col];
+		const u8 *mask = ASSETS->cave_occlusion[block] + ((y & 15u) << 1);
 
 		/* A wall's ground centre is at band*8+7. Same-depth ties
 		 * favour the player. Prior bands cannot be in front of feet.
