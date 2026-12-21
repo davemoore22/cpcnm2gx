@@ -124,7 +124,7 @@ include $(CPCT_PATH)/cfg/global_paths.mk
 ##   Flags used to configure the compilation of your code. They are usually 
 ##   fine for most of the projects, but you may change them for special uses.
 #####
-# Optional foreground frame diagnostics (0 for release builds).
+# Foreground diagnostics: 0 off, 1 red overrun warning, 2 timing bands.
 NM2GX_PROFILE ?= 1
 
 Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \

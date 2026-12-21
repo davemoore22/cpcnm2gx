@@ -31,7 +31,7 @@ void game_start(void) {
 	if (frame & 1u)
 		frame = raster_wait_update(frame);
 
-#if NM2GX_PROFILE
+#if NM2GX_PROFILE == 1
 	profile_init(frame);
 #endif
 
@@ -39,8 +39,10 @@ void game_start(void) {
 
 		frame = raster_wait_update(frame);
 
-#if NM2GX_PROFILE
+#if NM2GX_PROFILE == 1
 		profile_frame_begin(frame);
+#elif NM2GX_PROFILE == 2
+		cpct_asicSetBorder(cpctm_asicColor(15, 0, 15));
 #endif
 
 		/* Update the software sprite immediately after the frame is
@@ -50,12 +52,21 @@ void game_start(void) {
 		scroll_get_camera(&camera_x, &camera_y);
 		enemy_tick(camera_x, camera_y);
 
+#if NM2GX_PROFILE == 2
+		cpct_asicSetBorder(cpctm_asicColor(0, 15, 15));
+#endif
+
 		u8 movement = scroll_poll_input();
 		u8 camera_movement = player_step(movement, camera_x, camera_y);
+#if NM2GX_PROFILE == 2
+		cpct_asicSetBorder(cpctm_asicColor(0, 15, 0));
+#endif
 		scroll_prepare(camera_movement);
 
-#if NM2GX_PROFILE
+#if NM2GX_PROFILE == 1
 		profile_frame_end(frame);
+#elif NM2GX_PROFILE == 2
+		cpct_asicSetBorder(0);
 #endif
 	}
 }

@@ -87,6 +87,259 @@ void floor_draw_column(u16 world_y, u8 world_word) {
 /* One batch stays in the same CRTC character row, dictionary block
  * and 2 KiB raster-plane interval. Select width once; the hot loop has
  * no address calculation, clipping, or per-byte branch. */
+#ifdef __SDCC
+
+/* Foreground-only job descriptor. Named symbols avoid depending on the
+ * SDCC argument ABI. Never called by the raster ISR. Volatile object
+ * stores are intentional because the naked routine reads them in ASM. */
+u8 * volatile g_floor_run_dst;
+const u8 * volatile g_floor_run_src;
+const u8 * volatile g_floor_run_mask;
+volatile u8 g_floor_run_width;
+volatile u8 g_floor_run_rows;
+
+/* Only the inner masked byte kernel is assembly. All clipping, source
+ * selection and raster batching remain in C. Interrupts stay enabled.
+ * IX is preserved (SDCC frame pointer); no alternate registers used.
+ *
+ * DE = destination, IX = original cave data, HL = mask/data pairs,
+ * B = number of scanlines. Each run advances the three row pointers
+ * by 0x800, 8 and 10 bytes respectively. */
+static void floor_composite_z80(void) __naked {
+
+	__asm
+		push ix
+		ld de, (_g_floor_run_dst)
+		ld ix, (_g_floor_run_src)
+		ld hl, (_g_floor_run_mask)
+		ld a, (_g_floor_run_rows)
+		ld b, a
+		ld a, (_g_floor_run_width)
+		cp #1
+		jp z, nm2gx_run_1
+		cp #2
+		jp z, nm2gx_run_2
+		cp #3
+		jp z, nm2gx_run_3
+		cp #4
+		jp z, nm2gx_run_4
+		jp nm2gx_run_5
+
+	 nm2gx_run_1:
+		ld a, 0(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		djnz nm2gx_next_1
+		jp nm2gx_run_done
+	 nm2gx_next_1:
+		ld a, d
+		add a, #8
+		ld d, a
+		inc hl
+		inc hl
+		inc hl
+		inc hl
+		inc hl
+		inc hl
+		inc hl
+		inc hl
+		push bc
+		ld bc, #8
+		add ix, bc
+		pop bc
+		jp nm2gx_run_1
+
+	 nm2gx_run_2:
+		ld a, 0(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		inc de
+		ld a, 1(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		djnz nm2gx_next_2
+		jp nm2gx_run_done
+	 nm2gx_next_2:
+		dec de
+		ld a, d
+		add a, #8
+		ld d, a
+		inc hl
+		inc hl
+		inc hl
+		inc hl
+		inc hl
+		inc hl
+		push bc
+		ld bc, #8
+		add ix, bc
+		pop bc
+		jp nm2gx_run_2
+
+	 nm2gx_run_3:
+		ld a, 0(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		inc de
+		ld a, 1(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		inc de
+		ld a, 2(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		djnz nm2gx_next_3
+		jp nm2gx_run_done
+	 nm2gx_next_3:
+		dec de
+		dec de
+		ld a, d
+		add a, #8
+		ld d, a
+		inc hl
+		inc hl
+		inc hl
+		inc hl
+		push bc
+		ld bc, #8
+		add ix, bc
+		pop bc
+		jp nm2gx_run_3
+
+	 nm2gx_run_4:
+		ld a, 0(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		inc de
+		ld a, 1(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		inc de
+		ld a, 2(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		inc de
+		ld a, 3(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		djnz nm2gx_next_4
+		jp nm2gx_run_done
+	 nm2gx_next_4:
+		dec de
+		dec de
+		dec de
+		ld a, d
+		add a, #8
+		ld d, a
+		inc hl
+		inc hl
+		push bc
+		ld bc, #8
+		add ix, bc
+		pop bc
+		jp nm2gx_run_4
+
+	 nm2gx_run_5:
+		ld a, 0(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		inc de
+		ld a, 1(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		inc de
+		ld a, 2(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		inc de
+		ld a, 3(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		inc de
+		ld a, 4(ix)
+		and (hl)
+		inc hl
+		or (hl)
+		inc hl
+		ld (de), a
+		djnz nm2gx_next_5
+		jp nm2gx_run_done
+	 nm2gx_next_5:
+		dec de
+		dec de
+		dec de
+		dec de
+		ld a, d
+		add a, #8
+		ld d, a
+		push bc
+		ld bc, #8
+		add ix, bc
+		pop bc
+		jp nm2gx_run_5
+
+	 nm2gx_run_done:
+		pop ix
+		ret
+	__endasm;
+}
+
+static void floor_composite_run(u8 *dst, const u8 *src,
+		const u8 *mask, u8 width, u8 rows) {
+
+	g_floor_run_dst = dst;
+	g_floor_run_src = src;
+	g_floor_run_mask = mask;
+	g_floor_run_width = width;
+	g_floor_run_rows = rows;
+	floor_composite_z80();
+}
+
+#else
+
+/* Portable reference implementation for host-side regression tests. */
 static void floor_composite_run(u8 *dst, const u8 *src,
 		const u8 *mask, u8 width, u8 rows) {
 
@@ -153,6 +406,8 @@ static void floor_composite_run(u8 *dst, const u8 *src,
 		break;
 	}
 }
+
+#endif
 
 void floor_composite_strip(u16 y, u8 first, u8 width, u8 rows, const u8 *mask) {
 
