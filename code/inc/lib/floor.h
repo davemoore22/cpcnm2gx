@@ -2,7 +2,7 @@
 
 #include <cpctelera.h>
 
-/* Projected screen-space floor, not yet a logical room/tile map. */
+/* Fixed projected cave fixture, generated from a logical map offline. */
 #define FLOOR_WORLD_HEIGHT 512u
 #define FLOOR_WORLD_WIDTH 512u
 

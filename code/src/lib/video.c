@@ -10,7 +10,7 @@
 
 /* Raster Colours */
 #define COLOUR_FRAME cpctm_asicColor(2, 3, 4)
-#define COLOUR_PLAYFIELD cpctm_asicColor(2, 3, 4)
+#define COLOUR_PLAYFIELD cpctm_asicColor(6, 5, 6)
 #define COLOUR_HUD cpctm_asicColor(5, 4, 6)
 #define COLOUR_SHADOW cpctm_asicColor(3, 4, 5)
 #define COLOUR_METAL cpctm_asicColor(7, 7, 8)
