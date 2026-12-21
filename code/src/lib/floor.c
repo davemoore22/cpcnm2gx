@@ -1,6 +1,7 @@
 #include "lib/floor.h"
 #include "lib/video.h"
 #include "lib/assets.h"
+#include "lib/enemy.h"
 
 /* The fixed test cave is pre-projected into a 16x32 grid of 32x16
  * screen-space blocks. Identical blocks share graphics. No pixel
@@ -43,6 +44,8 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 		byte_x += count;
 		offset = (offset + count) & FLOOR_SLICE_MASK;
 	}
+
+	enemy_overlay_span(world_y, world_word, skip_first);
 }
 
 void floor_draw_column(u16 world_y, u8 world_word) {
@@ -79,6 +82,8 @@ void floor_draw_column(u16 world_y, u8 world_word) {
 			dst += 0x800u;
 		}
 	}
+
+	enemy_overlay_column(world_y - VIDEO_PLAYFIELD_HEIGHT, world_word);
 }
 
 void floor_init(void) {

@@ -13,7 +13,7 @@
 #define COLOUR_PLAYFIELD cpctm_asicColor(10, 6, 4)
 #define COLOUR_HUD cpctm_asicColor(0, 0, 0)
 #define COLOUR_SHADOW cpctm_asicColor(6, 4, 3)
-#define COLOUR_METAL cpctm_asicColor(7, 7, 8)
+#define COLOUR_ENEMY cpctm_asicColor(15, 12, 7)
 #define COLOUR_HUD_LABEL cpctm_asicColor(14, 4, 4)
 #define COLOUR_HUD_VALUE cpctm_asicColor(6, 10, 15)
 #define COLOUR_SEPARATOR cpctm_asicColor(0, 0, 0)
@@ -244,7 +244,7 @@ u8 video_init(void) {
 
 	/* Pens 1 and 2 remain fixed; pen 3 is black until HUD display. */
 	cpct_asicSetPalColour(1, COLOUR_SHADOW);
-	cpct_asicSetPalColour(2, COLOUR_METAL);
+	cpct_asicSetPalColour(2, COLOUR_ENEMY);
 	cpct_asicSetPalColour(3, COLOUR_SEPARATOR);
 	ASIC_PEN0 = COLOUR_FRAME;
 
