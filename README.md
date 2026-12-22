@@ -10,3 +10,5 @@ All enemy sprites do is chase after you and surround you. Not sure I'll continue
 Would need a lot more HW Splites or get into extreme HW Multiplexing for this. Flashing border colours are due to Profiling.
 
 Assisted by ChatGPT in unrolling loops, and handling optimisation of some Core Routines from C into Z80 ASM, and converting Graphics into Bit Patterns.
+
+Do whatever you want with this code, for whatever reason.
