@@ -127,7 +127,8 @@ include $(CPCT_PATH)/cfg/global_paths.mk
 # Foreground diagnostics: 0 off, 1 red overrun warning, 2 timing bands.
 NM2GX_PROFILE ?= 1
 
-Z80CCFLAGS    := -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
+# Spend more compile time on register allocation in the 25 Hz update loop.
+Z80CCFLAGS    := --opt-code-speed --max-allocs-per-node 100000 -Wa -I$(CPCT_SRC),-I$(SRCDIR) \
                  -DNM2GX_PROFILE=$(NM2GX_PROFILE)
 Z80ASMFLAGS   := -l -o -s
 Z80CCINCLUDE  := -I$(CPCT_SRC) -I$(SRCDIR) -I$(INCDIR)

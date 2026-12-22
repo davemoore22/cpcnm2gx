@@ -17,10 +17,13 @@
 
 /* 8000-877F is linear HUD and 8780-8783 DMA timer.
  * 8784-87FF reserved. 8800-A87F fixed asset storage.
- * A880-BFFF available for future world/entity state.
+ * A880-ABFF reserved, AC00-AFFF collision footprint table.
+ * B000-B7FF coarse occlusion, B800-BFFF available.
  * C000-FFFF is the scrolling video ring.
  */
 #define MEMORY_ASSET_BASE   0x8800u
 #define MEMORY_ASSET_LIMIT  0xA880u
 #define MEMORY_WORLD_BASE   0xA880u
 #define MEMORY_WORLD_LIMIT  0xC000u
+#define MEMORY_COLLISION_BASE 0xAC00u
+#define MEMORY_OCCLUSION_BASE 0xB000u

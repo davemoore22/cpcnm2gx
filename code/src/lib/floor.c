@@ -69,11 +69,37 @@ static void floor_copy_span_z80(void) __naked {
 		or a
 		jr z, nm2gx_span_done
 
-		/* All subsequent blocks begin at phase zero. */
+		/* Stream complete blocks without the fragment checks. A holds
+		 * the byte count across the eight LDIs. BC is reloaded for
+		 * every block so its post-copy value is immaterial. */
+	 nm2gx_span_full:
 		inc ix
+		cp #8
+		jr c, nm2gx_span_tail
+		sub #8
+		ld h, 0(ix)
+		ld l, #0
+		srl h
+		rr l
+		ld bc, (_g_floor_span_base)
+		add hl, bc
+		ldi
+		ldi
+		ldi
+		ldi
+		ldi
+		ldi
+		ldi
+		ldi
+		or a
+		jr nz, nm2gx_span_full
+		jr nm2gx_span_done
+
+	 nm2gx_span_tail:
+		ld (_g_floor_span_remaining), a
 		xor a
 		ld (_g_floor_span_phase), a
-		jr nm2gx_span_block
+		jp nm2gx_span_block
 
 	 nm2gx_span_done:
 		pop ix
@@ -142,57 +168,90 @@ void floor_draw_span(u16 world_y, u8 world_word, u8 skip_first) {
 		base, byte_x & 7u, remaining);
 }
 
-/* Incoming columns are always one CRTC word wide. A run contains
- * 1..8 scanlines within a single dictionary block and raster group.
- * Keep the lookup/clip logic in C but copy the rows with registers. */
+/* Stream the incoming word through all raster planes in one call.
+ * The source blocks are 128-byte aligned, with eight bytes per row.
+ * Both addresses are even, so the second byte never crosses a page. */
 #ifdef __SDCC
-
+#if VIDEO_SCROLL_BYTES != 78 || VIDEO_PLAYFIELD_HEIGHT != 160 || VIDEO_VRAM_BASE != 0xC000
+#error Update the column streamer for this display geometry
+#endif
+typedef char column_base_check[
+	(MEMORY_ASSET_BASE + sizeof(ASSETS->cave_map) == 0x8A00u) ? 1 : -1];
 u8 * volatile g_floor_column_dst;
-const u8 * volatile g_floor_column_src;
-volatile u8 g_floor_column_rows;
+const u8 * volatile g_floor_column_map;
+volatile u8 g_floor_column_offset;
 
 static void floor_copy_column_z80(void) __naked {
 
 	__asm
+		push ix
+		ld ix, (_g_floor_column_map)
 		ld de, (_g_floor_column_dst)
-		ld hl, (_g_floor_column_src)
-		ld a, (_g_floor_column_rows)
-		ld b, a
+		ld a, (_g_floor_column_offset)
+		ld b, #160
+
+	 nm2gx_column_block:
+		/* HL = 8A00h + block * 128 + offset. */
+		ld l, a
+		ld a, 0(ix)
+		srl a
+		jr nc, nm2gx_column_even
+		set 7, l
+	 nm2gx_column_even:
+		add a, #0x8a
+		ld h, a
 
 	 nm2gx_column_row:
 		ld a, (hl)
 		ld (de), a
-		inc hl
-		inc de
+		inc l
+		inc e
 		ld a, (hl)
 		ld (de), a
-		djnz nm2gx_column_next
-		ret
-
-	 nm2gx_column_next:
-		/* Return destination to the start of the word, then
-		 * advance one CPC raster plane. */
-		dec de
-		ld a, d
-		add a, #8
-		ld d, a
-
-		/* HL points at the second byte; skip seven more bytes
-		 * to reach the same phase in the next source row. */
+		dec b
+		jr z, nm2gx_column_done
+		dec e
 		ld a, l
 		add a, #7
 		ld l, a
+		ld a, d
+		add a, #8
+		ld d, a
 		jr nc, nm2gx_column_row
-		inc h
-		jr nm2gx_column_row
+
+		/* Plane seven wrapped. Advance the ring by one character row. */
+		ld a, e
+		add a, #78
+		ld e, a
+		ld a, d
+		adc a, #0
+		and #7
+		or #0xc0
+		ld d, a
+		bit 6, l
+		jr nz, nm2gx_column_row
+
+		/* Every other wrap crosses a 16-line dictionary block. */
+		push de
+		ld de, #16
+		add ix, de
+		pop de
+		ld a, l
+		and #7
+		jr nm2gx_column_block
+
+	 nm2gx_column_done:
+		pop ix
+		ret
 	__endasm;
 }
 
-static void floor_copy_column_run(u8 *dst, const u8 *src, u8 count) {
+void floor_draw_column(u16 world_y, u8 world_word) {
 
-	g_floor_column_dst = dst;
-	g_floor_column_src = src;
-	g_floor_column_rows = count;
+	u16 offset = ((world_y >> 3) * VIDEO_SCROLL_BYTES + ((u16)world_word << 1)) & FLOOR_SLICE_MASK;
+	g_floor_column_dst = (u8 *)VIDEO_VRAM_BASE + ((world_y & 7u) << 11) + offset;
+	g_floor_column_map = &ASSETS->cave_map[world_y >> 4][world_word >> 2];
+	g_floor_column_offset = ((world_y & 15u) << 3) + ((world_word & 3u) << 1);
 	floor_copy_column_z80();
 }
 
@@ -209,8 +268,6 @@ static void floor_copy_column_run(u8 *dst, const u8 *src, u8 count) {
 		dst += 0x800u;
 	}
 }
-
-#endif
 
 void floor_draw_column(u16 world_y, u8 world_word) {
 
@@ -240,6 +297,8 @@ void floor_draw_column(u16 world_y, u8 world_word) {
 		floor_copy_column_run(dst, src, count);
 	}
 }
+
+#endif
 
 /* One batch stays in the same CRTC character row, dictionary block
  * and 2 KiB raster-plane interval. Select width once; the hot loop has
@@ -611,7 +670,47 @@ void floor_composite_strip(u16 y, u8 first, u8 width, u8 rows, const u8 *mask) {
 	}
 }
 
+/* One summary per 16x8 origin cell. Each byte covers eight four-pixel
+ * samples, enough for any 16-pixel body starting in that cell. The
+ * first band can only hide the body with next-band rock. The following
+ * band can hide it with either layer. Any uncertainty takes the full path. */
+#define COVER ((u8 (*)[32])MEMORY_OCCLUSION_BASE)
+static const u8 g_body_samples[8] = {
+	15, 31, 30, 62, 60, 124, 120, 248
+};
+
+static void floor_init_cover(void) {
+
+	u8 next[ASSET_CAVE_CAPACITY][2], both[ASSET_CAVE_CAPACITY][2];
+	for (u8 block = 0; block < ASSET_CAVE_CAPACITY; ++block) {
+		for (u8 half = 0; half < 2; ++half) {
+			const u8 *p = ASSETS->cave_occlusion[block] + half * 16u;
+			u8 same_bits = 0, next_bits = 0;
+			for (u8 i = 0; i < 8; ++i) {
+				same_bits |= *p++;
+				next_bits |= *p++;
+			}
+			next[block][half] = next_bits;
+			both[block][half] = same_bits | next_bits;
+		}
+	}
+	for (u8 y = 0; y < 64; ++y) {
+		u8 *dst = COVER[y];
+		for (u8 x = 0; x < 16; ++x) {
+			u8 bits = next[ASSETS->cave_map[y >> 1][x]][y & 1];
+			if (y < 63)
+				bits |= both[ASSETS->cave_map[(y + 1) >> 1][x]][(y + 1) & 1];
+			dst[2*x] = bits;
+			dst[2*x+1] = bits >> 4;
+			if (x)
+				dst[2*x-1] |= bits << 4;
+		}
+	}
+}
+
 void floor_init(void) {
+
+	floor_init_cover();
 
 	for (u16 y = 0; y < VIDEO_PLAYFIELD_HEIGHT; ++y)
 		floor_draw_span(y, 0, 0);
@@ -635,6 +734,75 @@ static const u8 g_expand_mask[2][32] = {
 	},
 };
 
+#ifdef __SDCC
+/* Foreground-only inputs. A non-crossing row may reuse the left
+ * block on the right because no right-hand sample reaches the body. */
+const u8 * volatile g_mask_left;
+const u8 * volatile g_mask_right;
+const u8 * volatile g_mask_expand;
+u8 * volatile g_mask_out;
+volatile u8 g_mask_count, g_mask_shift, g_mask_same;
+
+static void floor_mask_rows(void) __naked {
+	__asm
+		push ix
+		ld ix, (_g_mask_out)
+		ld hl, (_g_mask_left)
+		ld de, (_g_mask_right)
+	 nm2gx_mask_row:
+		/* Form the 16 terrain samples in C:A. Merge both depth
+		 * layers only for rows below the first band. */
+		ld a, (_g_mask_same)
+		or a
+		jr z, nm2gx_next_only
+		ld a, (de)
+		ld c, a
+		inc de
+		ld a, (de)
+		or c
+		ld c, a
+		ld a, (hl)
+		inc hl
+		or (hl)
+		jr nm2gx_samples
+	 nm2gx_next_only:
+		inc de
+		ld a, (de)
+		ld c, a
+		inc hl
+		ld a, (hl)
+	 nm2gx_samples:
+		inc de
+		inc hl
+		push hl
+		ld hl, #_g_mask_shift
+		ld b, (hl)
+		inc b
+		jr nm2gx_shift_test
+	 nm2gx_shift_pair:
+		srl c
+		rra
+	 nm2gx_shift_test:
+		djnz nm2gx_shift_pair
+		and #31
+		ld c, a
+		/* B is zero after DJNZ. */
+		ld hl, (_g_mask_expand)
+		add hl, bc
+		ld a, (hl)
+		ld 0(ix), a
+		inc ix
+		pop hl
+		ld a, (_g_mask_count)
+		dec a
+		ld (_g_mask_count), a
+		jr nz, nm2gx_mask_row
+		pop ix
+		ret
+	__endasm;
+}
+#endif
+
 /* A batch never crosses an eight-line depth band (and therefore
  * never crosses a 16-line graphics block). Resolve block addresses
  * once, then advance source pointers two bytes per scanline.
@@ -646,6 +814,16 @@ static void floor_mask_band(u16 y, u8 col, u8 count, u8 shift,
 	u8 offset = (y & 15u) << 1;
 	const u8 *left = ASSETS->cave_occlusion[map[0]] + offset;
 
+#ifdef __SDCC
+	g_mask_left = left;
+	g_mask_right = crosses_block ? ASSETS->cave_occlusion[map[1]] + offset : left;
+	g_mask_out = rows;
+	g_mask_expand = expand;
+	g_mask_count = count;
+	g_mask_shift = shift;
+	g_mask_same = include_same;
+	floor_mask_rows();
+#else
 	if (crosses_block) {
 		const u8 *right = ASSETS->cave_occlusion[map[1]] + offset;
 		u8 right_shift = 8u - shift;
@@ -671,9 +849,16 @@ static void floor_mask_band(u16 y, u8 col, u8 count, u8 shift,
 			left += 2;
 		} while (--count);
 	}
+#endif
 }
 
 void floor_lower_occlusion(u16 world_x, u16 lower_y, u8 *rows) {
+
+	if (!(COVER[lower_y >> 3][world_x >> 4] & g_body_samples[(world_x >> 1) & 7u])) {
+		rows[0] = rows[1] = rows[2] = rows[3] = 0;
+		rows[4] = rows[5] = rows[6] = rows[7] = 0;
+		return;
+	}
 
 	u8 col = world_x >> 5;
 	u8 shift = (world_x >> 2) & 7u;

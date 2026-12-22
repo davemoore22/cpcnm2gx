@@ -6,8 +6,10 @@
 #include "lib/profile.h"
 #include "lib/scroll.h"
 #include "lib/player.h"
+#include "lib/actors.h"
 #include "lib/enemy.h"
 #include "lib/assets.h"
+#include "lib/collision.h"
 
 void game_start(void) {
 
@@ -15,6 +17,7 @@ void game_start(void) {
 	 * Relocate it before separator_init or ASIC page connection.
 	 */
 	assets_init();
+	collision_init();
 
 	if (!video_init()) {
 
@@ -24,6 +27,7 @@ void game_start(void) {
 
 	player_init();
 	enemy_init();
+	actors_init();
 
 	u8 frame = raster_get_frame();
 
@@ -45,18 +49,18 @@ void game_start(void) {
 		cpct_asicSetBorder(cpctm_asicColor(15, 0, 15));
 #endif
 
-		/* Present the hardware enemies against the committed camera
+		/* Present the sorted actors against the committed camera
 		 * early, before keyboard, occlusion or hidden edge work. */
 		u16 camera_x, camera_y;
 		scroll_get_camera(&camera_x, &camera_y);
-		enemy_present(camera_x, camera_y);
+		actors_present(camera_x, camera_y);
 
 #if NM2GX_PROFILE == 2
 		cpct_asicSetBorder(cpctm_asicColor(0, 15, 15));
 #endif
 
 		u8 movement = scroll_poll_input();
-		u8 camera_movement = player_step(movement, camera_x, camera_y);
+		u8 camera_movement = player_step(movement);
 #if NM2GX_PROFILE == 2
 		cpct_asicSetBorder(cpctm_asicColor(0, 15, 0));
 #endif
@@ -70,6 +74,7 @@ void game_start(void) {
 		u16 target_x, target_y;
 		player_get_position(&target_x, &target_y);
 		enemy_step(target_x, target_y);
+		actors_sort();
 
 #if NM2GX_PROFILE == 1
 		profile_frame_end(frame);

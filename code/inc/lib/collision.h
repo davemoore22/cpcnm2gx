@@ -2,6 +2,9 @@
 
 #include <cpctelera.h>
 
+/* Build footprint masks after loading the cave. */
+void collision_init(void);
+
 /* A logical map tile, independent of background pixels and the camera. */
 u8 collision_tile_walkable(u8 u, u8 v);
 

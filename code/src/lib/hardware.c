@@ -24,6 +24,43 @@ void hardware_asic_init(void) {
 		ASIC_SPRITE_ATTR[i * ASIC_SPRITE_ATTR_STRIDE + ASIC_SPRITE_MAG_OFFSET] = 0;
 }
 
+#ifdef __SDCC
+/* SDCC Z80 register calling convention: HL = ASIC row, DE = source,
+ * one callee-cleaned mask byte on the stack. Keep interrupts enabled. */
+void hardware_mask_sprite_row(volatile u8 *dst, const u8 *src, u8 mask) __naked {
+	(void)dst;
+	(void)src;
+	(void)mask;
+	__asm
+		pop bc
+		dec sp
+		pop af
+		push bc
+		ld c, a
+		ld b, #8
+	 nm2gx_pair:
+		srl c
+		jr c, nm2gx_hidden_pair
+		ld a, (de)
+		ld (hl), a
+		inc hl
+		inc de
+		ld a, (de)
+		jr nm2gx_pair_end
+	 nm2gx_hidden_pair:
+		xor a
+		ld (hl), a
+		inc hl
+		inc de
+	 nm2gx_pair_end:
+		ld (hl), a
+		inc hl
+		inc de
+		djnz nm2gx_pair
+		ret
+	__endasm;
+}
+#else
 /* Four pair-keep values per mask nibble; two table lookups mask
  * a complete row. No scratch buffer or eight per-pair branches.
  */
@@ -71,3 +108,4 @@ void hardware_mask_sprite_row(volatile u8 *dst, const u8 *src, u8 mask) {
 	dst[14] = src[14] & hi[3];
 	dst[15] = src[15] & hi[3];
 }
+#endif

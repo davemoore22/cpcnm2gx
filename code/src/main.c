@@ -1,4 +1,5 @@
 #include "main.h"
+#include "lib/hardware.h"
 #include "lib/memory.h"
 
 void main(void) {
